@@ -206,6 +206,10 @@ class UpdateState(private val scope: CoroutineScope) {
             .header("User-Agent", "AetherTube/${BuildConfig.VERSION_NAME}")
             .build()
         Net.client.newCall(request).execute().use { response ->
+            if (response.code == 404) {
+                // No release published yet: the installed build is the newest one.
+                return UpdateInfo(version = "0.0.0", tag = "", notes = "", apkUrl = "", sizeBytes = 0L)
+            }
             if (!response.isSuccessful) return null
             val json = JSONObject(response.body?.string().orEmpty())
             val tag = json.optString("tag_name").ifBlank { return null }

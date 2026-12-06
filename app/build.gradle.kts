@@ -12,8 +12,8 @@ android {
         applicationId = "com.aethertube.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 230
-        versionName = "2.3.0"
+        versionCode = 1
+        versionName = "0.0.1"
     }
 
     signingConfigs {
