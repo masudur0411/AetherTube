@@ -1,20 +1,20 @@
 <div align="center">
 
-# YTXTube
+# AetherTube
 
-<img src="docs/icon.png" width="200" alt="YTXTube Icon" />
+<img src="docs/icon.png" width="200" alt="AetherTube Icon" />
 
 <br/>
 
 **A lightweight (3MB) YouTube and YouTube Music client with a modern Liquid Glass UI, ad-free playback, endless personalised Shorts, synced Apple Music-style lyrics, and high-quality downloads.**
 
-[![Version](https://img.shields.io/badge/Version-2.2.0-E50914?style=flat-square&logo=android&logoColor=white)](https://github.com/Koustubh12345/YTXTube/releases/latest)
-[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Koustubh12345/YTXTube/releases/latest)
+[![Version](https://img.shields.io/badge/Version-2.2.0-E50914?style=flat-square&logo=android&logoColor=white)](https://github.com/masudur0411/AetherTube/releases/latest)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/masudur0411/AetherTube/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square)](LICENSE)
 
 <br/>
 
-[**Download Latest APK**](https://github.com/Koustubh12345/YTXTube/releases/latest) &nbsp;•&nbsp; [**🌐 Try YTXTube Web App**](https://koustubh12345.github.io/YTXTube/)
+[**Download Latest APK**](https://github.com/masudur0411/AetherTube/releases/latest) &nbsp;•&nbsp; [**🌐 Try AetherTube Web App**](https://masudur0411.github.io/AetherTube/)
 
 </div>
 
@@ -36,17 +36,17 @@
 
 ---
 
-## YTXTube Website
+## AetherTube Website
 
 Web app to watch YouTube videos without ads or sponsors, playing videos at highest quality with no ads and HDR support.
 
-[**🌐 Open YTXTube Web App**](https://koustubh12345.github.io/YTXTube/)
+[**🌐 Open AetherTube Web App**](https://masudur0411.github.io/AetherTube/)
 
 ---
 
 ## Download
 
-[**Download Latest APK**](https://github.com/Koustubh12345/YTXTube/releases/latest)
+[**Download Latest APK**](https://github.com/masudur0411/AetherTube/releases/latest)
 
 > **Version 2.2.0** · Android 7.0+ · One universal APK for phones, tablets, and Android TV.
 
@@ -69,25 +69,16 @@ Web app to watch YouTube videos without ads or sponsors, playing videos at highe
 
 ---
 
-## Join Our Community
-
-Facing issues or have suggestions for YTXTube? Join our Telegram community to report bugs, share feedback, and request new features.
-
-<p align="center">
-  <a href="https://t.me/YTXTubeDiscussion">
-    <img src="https://img.shields.io/badge/Join%20Telegram%20Community-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Join Telegram Community" />
-  </a>
-</p>
-
----
 
 ## Disclaimer
 
-YTXTube is an independent, open-source project and is **not affiliated with or endorsed by Google LLC or YouTube**. All content is streamed directly from YouTube's servers for personal, educational use. Provided "as is" under the GPL-3.0 license without warranty; users are responsible for complying with YouTube's Terms of Service and applicable copyright laws.
+AetherTube is an independent, open-source project and is **not affiliated with or endorsed by Google LLC or YouTube**. All content is streamed directly from YouTube's servers for personal, educational use. Provided "as is" under the GPL-3.0 license without warranty; users are responsible for complying with YouTube's Terms of Service and applicable copyright laws.
 
 ---
 
 ## Credits
+
+Based on YTXTube by Koustubh12345 (GPL-3.0).
 
 Some ideas and techniques were adapted from [FlashTube](https://github.com/JustaThinker/FlashTube).
 

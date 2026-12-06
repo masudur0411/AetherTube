@@ -4,12 +4,12 @@ plugins {
 }
 
 android {
-    namespace = "com.tensei.ytxtube"
+    namespace = "com.aethertube.app"
     compileSdk = 37
     compileSdkMinor = 0
 
     defaultConfig {
-        applicationId = "com.tensei.ytxtube"
+        applicationId = "com.aethertube.app"
         minSdk = 24
         targetSdk = 36
         versionCode = 230

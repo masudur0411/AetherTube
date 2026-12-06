@@ -1,4 +1,4 @@
-# YTXTube 2.2.2 — fixes from device testing of 2.2.1
+# AetherTube 2.2.2 — fixes from device testing of 2.2.1
 
 - **Bottom bar pill misaligned when Shorts is hidden** — The liquid bottom bar rendered only the visible tabs but computed the selection pill from the full `Tab.entries` (index + count), so with the Shorts tab hidden the pill sat one slot off. Index, count and selection now all come from the same filtered `visibleTabs` list.
 - **Player lock button moved** — Out of the crowded top-right cluster; it now sits below the back/minimise button at the top left of the player.

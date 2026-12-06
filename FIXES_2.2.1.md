@@ -1,4 +1,4 @@
-# YTXTube 2.2.1 — fixes for GitHub issues #33–#54 (latest 20)
+# AetherTube 2.2.1 — fixes for GitHub issues #33–#54 (latest 20)
 
 ## Fixed
 
