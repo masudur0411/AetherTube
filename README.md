@@ -1,99 +1,54 @@
 <div align="center">
 
+<img src="docs/logo.png" width="120" alt="AetherTube logo">
+
 # AetherTube
 
-<img src="docs/icon.png" width="200" alt="AetherTube Icon" />
+**A lightweight YouTube client with a Liquid Glass UI — no ads, just videos.**
 
-<br/>
-
-**A lightweight (3MB) YouTube and YouTube Music client with a modern Liquid Glass UI, ad-free playback, endless personalised Shorts, synced Apple Music-style lyrics, and high-quality downloads.**
-
-[![Version](https://img.shields.io/badge/Version-2.2.0-E50914?style=flat-square&logo=android&logoColor=white)](https://github.com/masudur0411/AetherTube/releases/latest)
-[![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/masudur0411/AetherTube/releases/latest)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square)](LICENSE)
-
-<br/>
-
-[**Download Latest APK**](https://github.com/masudur0411/AetherTube/releases/latest) &nbsp;•&nbsp; [**🌐 Try AetherTube Web App**](https://masudur0411.github.io/AetherTube/)
+![Version](https://img.shields.io/badge/version-0.0.1-red)
+![License](https://img.shields.io/badge/license-GPL--3.0-blue)
+![Platform](https://img.shields.io/badge/platform-Android%207%2B-green)
 
 </div>
 
----
+## ✨ Features
 
-## Features
+- 🚫 **Ad-free playback** — no interruptions, ever
+- 🪟 **Liquid Glass UI** — a clean, modern glass look
+- 🎬 **4K HDR playback** with quality lock
+- ⬇️ **Downloads up to 4K / HDR** for offline viewing
+- 🩳 **Personalised Shorts** feed
+- 🎧 **Background play** and Picture-in-Picture (PiP)
+- ⏩ **Playback speed 0.25x – 3x**
+- ⏭️ **SponsorBlock** — skip sponsors, intros and outros
+- 🌙 **Sleep timer** (including end-of-video)
+- 🎵 **Audio-only mode** for music
+- 🎤 **Synced lyrics**
+- 📺 **Local subscriptions & playlists** — no account needed
+- 🕘 **Watch history with resume** — pick up where you left off
+- 💬 **Comments and live chat**
+- 👆 **Double-tap to seek**, swipe for brightness & volume
+- 🔐 **Optional Google sign-in**
+- 📺 **TV mode**
+- 🔄 **In-app updates**
 
-- **Liquid Glass UI** - Frosted glass aesthetic across the player, Shorts, fullscreen controls, settings, and music mini player
-- **Multilingual Support** - Multiple languages support across the entire app
-- **2 Mini Player Styles** - Modern YouTube-style floating draggable miniplayer and classic Liquid Glass dock
-- **Ad-Free Playback** - Ad-free YouTube and YouTube Music playback
-- **Personalised Shorts** - Endless Shorts feed with a one-tap fresh batch and loading animation
-- **Synced Lyrics** - Synced lyrics with an Apple Music-style animated lyric view
-- **High-Quality Downloads** - High-speed video and audio downloads up to 4K / HDR
-- **4K HDR Playback** - 4K HDR playback and customizable fixed resolution quality lock
-- **Search & Explore** - Search, channels, playlists, and community posts
-- **Background & PiP** - Background playback and Picture-in-Picture
-- **Android TV Support** - Dedicated TV mode with full D-pad remote navigation
+## 📥 Download
 
----
+Get the latest APK from the [Releases](https://github.com/masudur0411/AetherTube/releases) page.
 
-## AetherTube Website
+**Requirements:** Android 7.0 or higher.
 
-Web app to watch YouTube videos without ads or sponsors, playing videos at highest quality with no ads and HDR support.
+## 🙏 Credits
 
-[**🌐 Open AetherTube Web App**](https://masudur0411.github.io/AetherTube/)
+Based on [YTXTube](https://github.com/Koustubh12345/YTXTube) by Koustubh12345 (GPL-3.0).
 
----
+## 📄 License
 
-## Download
-
-[**Download Latest APK**](https://github.com/masudur0411/AetherTube/releases/latest)
-
-> **Version 2.2.0** · Android 7.0+ · One universal APK for phones, tablets, and Android TV.
-
----
-
-## Screenshots
-
-<p align="center">
-  <img src="docs/screenshots/01-home.webp" width="235" alt="Home" title="Home" />
-  <img src="docs/screenshots/02-shorts.webp" width="235" alt="Shorts" title="Shorts" />
-  <img src="docs/screenshots/03-player.webp" width="235" alt="Video player" title="Video player" />
-  <img src="docs/screenshots/04-music-player.webp" width="235" alt="Music player" title="Music player" />
-</p>
-<p align="center">
-  <img src="docs/screenshots/05-lyrics.webp" width="235" alt="Lyrics" title="Lyrics" />
-  <img src="docs/screenshots/06-download-video.webp" width="235" alt="Download Quality" title="Download Quality" />
-  <img src="docs/screenshots/07-downloading.webp" width="235" alt="Downloading" title="Downloading" />
-  <img src="docs/screenshots/08-settings.webp" width="235" alt="Settings" title="Settings" />
-</p>
+This project is licensed under the **GNU General Public License v3.0** — see the [LICENSE](LICENSE) file for details.
 
 ---
 
-
-## Disclaimer
-
-AetherTube is an independent, open-source project and is **not affiliated with or endorsed by Google LLC or YouTube**. All content is streamed directly from YouTube's servers for personal, educational use. Provided "as is" under the GPL-3.0 license without warranty; users are responsible for complying with YouTube's Terms of Service and applicable copyright laws.
-
----
-
-## Credits
-
-Based on YTXTube by Koustubh12345 (GPL-3.0).
-
-Some ideas and techniques were adapted from [FlashTube](https://github.com/JustaThinker/FlashTube).
-
----
-
-## Build
-
-```bash
-./gradlew :app:assembleRelease
-```
-
-The release APK is written to `app/build/outputs/apk/release/app-release.apk`.
-
----
-
-## License
-
-Licensed under GPLv3. See [LICENSE](LICENSE).
+<div align="center">
+Made by <b>Masud</b> · Part of the <b>Aether Family</b>
+</div>
