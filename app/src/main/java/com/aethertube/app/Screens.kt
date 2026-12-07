@@ -250,7 +250,7 @@ fun HomeScreen(
                 indicatorTop = top,
                 videos = filteredVideos,
                 filterScrollKey = activeFilter,
-                shortsShelf = if (activeFilter == HomeFilter.All) lib.home.shorts else emptyList(),
+                shortsShelf = if (activeFilter == HomeFilter.All && !PrivacyPrefs.hideShorts) lib.home.shorts else emptyList(),
                 onOpenShort = onOpenShorts,
                 header = {
                     if (!signedIn) {
@@ -642,6 +642,7 @@ fun LibraryScreen(
     onOpenShorts: (VideoItem) -> Unit = {},
 ) {
     val signedIn = Account.signedIn
+    var historyQuery by remember { mutableStateOf("") }
     LaunchedEffect(signedIn) {
         WatchHistory.load()
         LocalPlaylists.load()
@@ -665,7 +666,7 @@ fun LibraryScreen(
             if (!signedIn) {
                 // Local on-device history (#54): videos played while signed out
                 // are recorded by WatchHistory and shown here.
-                if (WatchHistory.videos.isNotEmpty()) {
+                if (WatchHistory.videos.isNotEmpty() && !PrivacyPrefs.hideHistory) {
                     item(key = "localHistoryTitle") { SectionTitle(I18n.t("history", "History")) }
                     item(key = "localHistory") {
                         LazyRow(
@@ -701,7 +702,13 @@ fun LibraryScreen(
             // continuation as it nears the end, so old entries show too.
             // On-device plays merge in front (instant, always current).
             val mergedHistory = (WatchHistory.videos + lib.history.videos).distinctBy { it.id }
-            item(key = "historyTitle") { SectionTitle(I18n.t("history", "History")) }
+                .filter { v -> !PrivacyPrefs.hideHistory && (historyQuery.isBlank() || v.title.contains(historyQuery, ignoreCase = true) || v.channel.contains(historyQuery, ignoreCase = true)) }
+            if (!PrivacyPrefs.hideHistory) item(key = "historyTitle") {
+                SectionTitle(I18n.t("history", "History"))
+            }
+            if (!PrivacyPrefs.hideHistory && mergedHistory.size > 3) item(key = "historySearch") {
+                HistorySearchField(historyQuery) { historyQuery = it }
+            }
             item(key = "history") {
                 when {
                     mergedHistory.isNotEmpty() -> LazyRow(
@@ -831,6 +838,43 @@ private fun SavedShortCard(video: VideoItem, onClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistorySearchField(query: String, onQuery: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.surfaceVariant.copy(alpha = 0.35f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text("Search history", color = c.onSurfaceVariant, fontSize = 14.sp)
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 14.sp, color = c.onSurface),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Icon(
+                Icons.Rounded.Close,
+                contentDescription = "Clear",
+                tint = c.onSurfaceVariant,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clickable { onQuery("") },
             )
         }
     }

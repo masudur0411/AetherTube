@@ -881,11 +881,12 @@ object StreamSelection {
         val tracks = audioTracks(info)
         if (tracks.isEmpty()) return null
         val wanted = AudioTrackPreference.key
-        if (wanted != null) {
-            tracks.firstOrNull { it.key == wanted }?.let { return it.stream }
-            // Preferences written by the old key format carried the itag as a suffix.
-            tracks.firstOrNull { wanted.startsWith(it.key) }?.let { return it.stream }
-        } else {
+        if (wanted != null && wanted.isNotEmpty()) {
+            // Matches the exact key, an old-format suffix key, or a bare
+            // Settings language pick ("language:hi") against any variant of
+            // that language YouTube offers.
+            tracks.firstOrNull { audioTrackMatches(wanted, it.key) }?.let { return it.stream }
+        } else if (wanted == null) {
             // No explicit pick (#39): if YouTube offers an auto-dub in the
             // app's own language, prefer it over the original — that's what
             // the reporter asked for (e.g. Vietnamese UI → Vietnamese dub).

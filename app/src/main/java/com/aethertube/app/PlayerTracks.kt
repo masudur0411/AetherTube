@@ -169,6 +169,17 @@ object MediaCache {
  * bitrates; grouping by track id / name / locale (and only then by kind) keeps the sheet to the
  * languages the video actually has instead of one row per itag.
  */
+/**
+ * Does a saved audio-track preference select this offered track? A Settings-level
+ * language pick is stored as a bare "language:xx" key and matches every variant
+ * YouTube offers for it ("language:hi|dubbed"); a track chosen in the player
+ * sheet is stored as its full key and matches exactly.
+ */
+internal fun audioTrackMatches(prefKey: String?, optionKey: String): Boolean {
+    if (prefKey.isNullOrEmpty()) return false
+    return optionKey == prefKey || optionKey.startsWith(prefKey) || prefKey.startsWith(optionKey)
+}
+
 internal fun audioTrackKey(stream: AudioStream): String {
     stream.audioTrackId?.trim()?.takeIf { it.isNotEmpty() }
         ?.let { return "id:${it.lowercase(Locale.ROOT)}" }

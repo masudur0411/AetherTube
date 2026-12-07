@@ -173,7 +173,7 @@ private fun SpeedStepButton(
 fun AudioTrackSheet(state: PlayerState, backdrop: Backdrop, onDismiss: () -> Unit) {
     val c = MaterialTheme.colorScheme
     LaunchedEffect(Unit) { state.refreshTracks() }
-    val activeKey = state.audioOptions.firstOrNull { it.key == AudioTrackPreference.key }?.key
+    val activeKey = state.audioOptions.firstOrNull { audioTrackMatches(AudioTrackPreference.key, it.key) }?.key
     PlayerGlassSheet("Audio track", backdrop, onDismiss) {
         Text(
             "Original audio is the default for every show, so dubs never take over.",

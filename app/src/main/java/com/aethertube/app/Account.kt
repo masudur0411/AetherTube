@@ -94,12 +94,26 @@ data class FeedPage(
 
 
 @Immutable
-data class LyricLine(val timeMs: Long, val text: String)
+data class LyricWord(val startMs: Long, val endMs: Long, val text: String)
+
+@Immutable
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    /** Word-level timings; empty for a line-synced or plain line. */
+    val words: List<LyricWord> = emptyList(),
+    /** The line's own end, where the source states one. */
+    val sungUntilMs: Long? = null,
+) {
+    val isWordSynced: Boolean get() = words.isNotEmpty()
+    val isGap: Boolean get() = text.isEmpty()
+}
 
 
 @Immutable
-data class LyricsDoc(val lines: List<LyricLine>) {
+data class LyricsDoc(val lines: List<LyricLine>, val provider: String? = null) {
     val synced: Boolean get() = lines.any { it.timeMs >= 0 }
+    val wordSynced: Boolean get() = lines.any { it.isWordSynced }
     val plain: String get() = lines.joinToString("\n") { it.text }
 }
 
@@ -942,36 +956,17 @@ object InnerTube {
         artist: String,
         durationSec: Long = 0L,
     ): LyricsDoc? = withContext(Dispatchers.IO) {
-        val cleanTitle = title.replace(Regex("(?i)\\(official.*?\\)|\\[official.*?\\]|\\(audio\\)|\\[audio\\]|\\(video\\)|\\[video\\]|\\(lyric.*?\\)"), "")
-            .replace(Regex("(?i)ft\\..*|feat\\..*"), "")
-            .trim()
-        val cleanArtist = artist.split(",", "·", "&", "feat.", "ft.", " - ").firstOrNull()?.trim() ?: artist.trim()
+        LyricsProviders.sessionFor(videoId, title, artist, durationSec)
+            .also { it.fetchAuto() }
+            .current
+    }
 
-
-        var plainFallback: LyricsDoc? = null
-        runCatching {
-            val encT = java.net.URLEncoder.encode(cleanTitle, "UTF-8")
-            val encA = java.net.URLEncoder.encode(cleanArtist, "UTF-8")
-            val url = "https://lrclib.net/api/get?track_name=$encT&artist_name=$encA"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "AetherTube/1.1 (https://github.com/masudur0411/AetherTube)")
-                .build()
-            Net.client.newCall(req).execute().use { r ->
-                if (r.isSuccessful) {
-                    val json = JSONObject(r.body?.string().orEmpty())
-                    json.optString("syncedLyrics").takeIf { it.isNotBlank() }?.let { lrc ->
-                        val doc = parseLyrics(lrc)
-                        if (doc.synced) return@withContext doc
-                    }
-                    json.optString("plainLyrics").takeIf { it.isNotBlank() }?.let { plain ->
-                        plainFallback = parseLyrics(plain)
-                    }
-                }
-            }
-        }
-
-
+    /**
+     * YouTube Music lyrics for [videoId]: the video's own Lyrics tab. Now one
+     * provider inside the multi-source chain ([LyricsSources]); kept here
+     * because it rides on the InnerTube session.
+     */
+    suspend fun ytmLyrics(videoId: String): LyricsDoc? = withContext(Dispatchers.IO) {
         runCatching {
             val nextBody = JSONObject().put("videoId", videoId)
             val nextResp = postMusic("next", nextBody)
@@ -1007,69 +1002,17 @@ object InnerTube {
                     }
                     val ytLyrics = sb.toString().trim()
                     if (ytLyrics.isNotBlank() && !ytLyrics.startsWith("Provided to YouTube by")) {
-                        val doc = parseLyrics(ytLyrics)
-                        if (doc.synced) return@withContext doc
-                        if (plainFallback == null) plainFallback = doc
+                        return@runCatching parseLyrics(ytLyrics)
                     }
                 }
             }
-        }
-
-        // One more chance at a synced match. This runs even when YouTube Music gave us plain
-        // lyrics: a synced lrclib result is what drives the karaoke highlight.
-        var foundSynced: LyricsDoc? = null
-        runCatching {
-            val searchUrl = "https://lrclib.net/api/search?q=" +
-                java.net.URLEncoder.encode("$cleanTitle $cleanArtist", "UTF-8")
-            val searchReq = Request.Builder()
-                .url(searchUrl)
-                .header("User-Agent", "AetherTube/1.1 (https://github.com/masudur0411/AetherTube)")
-                .build()
-            Net.client.newCall(searchReq).execute().use { r ->
-                if (!r.isSuccessful) return@runCatching
-                val text = r.body?.string().orEmpty()
-                if (!text.startsWith("[")) return@runCatching
-                val arr = JSONArray(text)
-                var bestSynced: LyricsDoc? = null
-                var bestDelta = Long.MAX_VALUE
-                var plain: LyricsDoc? = null
-                for (i in 0 until arr.length()) {
-                    val entry = arr.optJSONObject(i) ?: continue
-                    val doc = entry.optString("syncedLyrics").takeIf { it.isNotBlank() }?.let(::parseLyrics)
-                    if (doc != null && doc.synced) {
-                        val itemDuration = entry.optLong("duration", -1L)
-                        val delta = if (durationSec > 0 && itemDuration > 0) {
-                            kotlin.math.abs(itemDuration - durationSec)
-                        } else {
-                            0L
-                        }
-                        if (delta < bestDelta) {
-                            bestDelta = delta
-                            bestSynced = doc
-                        }
-                    }
-                    if (plain == null) {
-                        plain = entry.optString("plainLyrics").takeIf { it.isNotBlank() }?.let(::parseLyrics)
-                    }
-                }
-                if (bestSynced != null) {
-                    foundSynced = bestSynced
-                } else if (plainFallback == null) {
-                    plainFallback = plain
-                }
-            }
-        }
-
-        foundSynced?.let { return@withContext it }
-        plainFallback?.let { return@withContext it }
-        return@withContext null
+            null
+        }.getOrNull()
     }
 
-    
 
 
-
-    private fun parseLyrics(raw: String): LyricsDoc {
+        private fun parseLyrics(raw: String): LyricsDoc {
         val timeTag = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]")
         val timed = mutableListOf<LyricLine>()
         val plain = mutableListOf<String>()

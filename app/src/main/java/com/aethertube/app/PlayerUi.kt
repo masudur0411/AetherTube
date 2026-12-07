@@ -46,6 +46,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Column
@@ -84,6 +85,10 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
@@ -116,6 +121,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -1160,17 +1168,17 @@ fun BitChordMusicPlayer(
     val context = LocalContext.current
     var showTrackMenu by remember(item.id) { mutableStateOf(false) }
     var showLyrics by remember(item.id) { mutableStateOf(false) }
-    var lyrics by remember(item.id) { mutableStateOf<LyricsDoc?>(null) }
-    var lyricsLoading by remember(item.id) { mutableStateOf(false) }
+    // The lyrics session is keyed on the video and lives on past this screen:
+    // it caches the winning provider's lyrics and remembers each source's
+    // state for the "Choose lyrics provider" picker.
+    val lyricsSession = remember(item.id) {
+        LyricsProviders.sessionFor(item.id, item.title, item.channel, item.durationSec)
+    }
     var englishScript by remember(item.id) { mutableStateOf(false) }
 
     LaunchedEffect(item.id, showLyrics) {
-        if (showLyrics && lyrics == null && !lyricsLoading) {
-            lyricsLoading = true
-            lyrics = runCatching {
-                InnerTube.musicLyrics(item.id, item.title, item.channel, item.durationSec)
-            }.getOrNull()
-            lyricsLoading = false
+        if (showLyrics && lyricsSession.current == null && !lyricsSession.loading) {
+            lyricsSession.fetchAuto()
         }
     }
     val albumScale by animateFloatAsState(
@@ -1266,9 +1274,9 @@ fun BitChordMusicPlayer(
 
             if (showLyrics) {
                 MusicLyricsPanel(
-                    lyrics = lyrics,
-                    loading = lyricsLoading,
+                    session = lyricsSession,
                     positionMs = state.positionMs,
+                    durationMs = item.durationSec * 1000L,
                     englishScript = englishScript,
                     onToggleEnglish = { englishScript = !englishScript },
                     onSeek = { state.seekTo(it) },
@@ -1560,9 +1568,9 @@ fun BitChordMusicPlayer(
 
 @Composable
 private fun MusicLyricsPanel(
-    lyrics: LyricsDoc?,
-    loading: Boolean,
+    session: LyricsSession,
     positionMs: Long,
+    durationMs: Long,
     englishScript: Boolean,
     onToggleEnglish: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -1570,6 +1578,7 @@ private fun MusicLyricsPanel(
     modifier: Modifier = Modifier,
 ) {
     val c = MaterialTheme.colorScheme
+    var showProviderPicker by remember { mutableStateOf(false) }
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val entrance by animateFloatAsState(
@@ -1606,29 +1615,54 @@ private fun MusicLyricsPanel(
                     letterSpacing = 1.sp,
                 )
                 Spacer(Modifier.weight(1f))
+                val karaokeOn = LyricsPrefs.karaoke
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(
-                            if (englishScript) c.primary.copy(alpha = 0.18f)
+                            if (karaokeOn) c.primary.copy(alpha = 0.18f)
                             else c.onSurface.copy(alpha = 0.06f),
                         )
-                        .pressable(onClick = onToggleEnglish)
+                        .pressable(onClick = { LyricsPrefs.updateKaraoke(!karaokeOn) })
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        Icons.Rounded.Translate,
-                        contentDescription = "Show lyrics in English letters",
-                        tint = if (englishScript) c.primary else c.onSurfaceVariant,
+                        Icons.Rounded.Mic,
+                        contentDescription = "Karaoke word highlighting",
+                        tint = if (karaokeOn) c.primary else c.onSurfaceVariant,
                         modifier = Modifier.size(15.dp),
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        "EN",
+                        "KARAOKE",
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (englishScript) c.primary else c.onSurfaceVariant,
+                        color = if (karaokeOn) c.primary else c.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(c.onSurface.copy(alpha = 0.06f))
+                        .pressable(onClick = { showProviderPicker = true })
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.Lyrics,
+                        contentDescription = "Choose lyrics provider",
+                        tint = c.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        session.current?.provider ?: "Auto",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.onSurfaceVariant,
+                        maxLines = 1,
                     )
                 }
                 Spacer(Modifier.width(4.dp))
@@ -1646,39 +1680,151 @@ private fun MusicLyricsPanel(
             }
             Spacer(Modifier.height(8.dp))
 
-            when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = c.primary, strokeWidth = 2.dp)
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    val doc = session.current
+                    when {
+                        session.loading && doc == null ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = c.primary, strokeWidth = 2.dp)
+                            }
+                        doc == null || doc.lines.isEmpty() ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    "No lyrics available for this song.",
+                                    color = c.onSurfaceVariant,
+                                    fontSize = 14.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
+                        doc.synced -> SyncedLyrics(
+                            lyrics = doc,
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            karaoke = LyricsPrefs.karaoke,
+                            englishScript = englishScript,
+                            onSeek = onSeek,
+                        )
+                        else -> Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(end = 8.dp),
+                        ) {
+                            Text(
+                                if (englishScript) doc.lines.joinToString("\n") { transliterate(it.text) } else doc.plain,
+                                fontSize = 16.sp,
+                                lineHeight = 27.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = c.onSurface.copy(alpha = 0.92f),
+                            )
+                        }
+                    }
                 }
-                lyrics == null || lyrics.lines.isEmpty() -> Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "No lyrics available for this song.",
-                        color = c.onSurfaceVariant,
-                        fontSize = 14.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    )
+                if (showProviderPicker) {
+                    ProviderPickerSheet(session = session, onDismiss = { showProviderPicker = false })
                 }
-                lyrics.synced -> SyncedLyrics(
-                    lyrics = lyrics,
-                    positionMs = positionMs,
-                    englishScript = englishScript,
-                    onSeek = onSeek,
+            }
+        }
+    }
+}
+
+/** Every lyric source, one row each: its state for this song, tappable to fetch from it alone. */
+@Composable
+private fun BoxScope.ProviderPickerSheet(session: LyricsSession, onDismiss: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(24.dp))
+            .background(c.surface.copy(alpha = 0.97f))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Choose lyrics provider",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).pressable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Close provider list",
+                    tint = c.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
-                else -> Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(end = 8.dp),
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "Tap a source to fetch lyrics from it only. Automatic picks the best one.",
+            fontSize = 11.5.sp,
+            color = c.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(LyricsProviderName.entries) { provider ->
+                val state = session.states[provider] ?: LyricsSession.State.NOT_TRIED
+                val isCurrent = session.current?.provider == provider.label
+                val canFetch = state == LyricsSession.State.NOT_TRIED
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .then(
+                            if (canFetch) {
+                                Modifier.pressable(onClick = {
+                                    scope.launch { session.fetchProvider(provider) }
+                                })
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(
+                        when (state) {
+                            LyricsSession.State.NOT_TRIED -> Icons.Rounded.Search
+                            LyricsSession.State.LOADING -> Icons.Rounded.Refresh
+                            LyricsSession.State.FOUND -> Icons.Rounded.Check
+                            LyricsSession.State.NOT_FOUND -> Icons.Rounded.Close
+                        },
+                        contentDescription = null,
+                        tint = when {
+                            isCurrent -> c.primary
+                            state == LyricsSession.State.NOT_FOUND -> c.onSurfaceVariant.copy(alpha = 0.45f)
+                            else -> c.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
                     Text(
-                        if (englishScript) lyrics.lines.joinToString("\n") { transliterate(it.text) } else lyrics.plain,
-                        fontSize = 16.sp,
-                        lineHeight = 27.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = c.onSurface.copy(alpha = 0.92f),
+                        provider.label,
+                        fontSize = 13.5.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isCurrent) c.primary else c.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        when {
+                            isCurrent -> "Current provider"
+                            state == LyricsSession.State.LOADING -> "Fetching…"
+                            state == LyricsSession.State.FOUND -> "Found"
+                            state == LyricsSession.State.NOT_FOUND -> "Lyrics not found"
+                            else -> "Tap to fetch"
+                        },
+                        fontSize = 11.sp,
+                        color = c.onSurfaceVariant,
                     )
                 }
             }
@@ -1690,6 +1836,8 @@ private fun MusicLyricsPanel(
 private fun SyncedLyrics(
     lyrics: LyricsDoc,
     positionMs: Long,
+    durationMs: Long,
+    karaoke: Boolean,
     englishScript: Boolean,
     onSeek: (Long) -> Unit,
 ) {
@@ -1750,6 +1898,20 @@ private fun SyncedLyrics(
                     index < current -> 0.7f
                     else -> 0.58f
                 }
+                // Karaoke mode sings the active line a step bigger than the rest.
+                val fontSize by animateFloatAsState(
+                    targetValue = if (karaoke && active) 21f else 17f,
+                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 380f),
+                    label = "karaoke-size",
+                )
+                val lineHeight by animateFloatAsState(
+                    targetValue = if (karaoke && active) 29f else 24f,
+                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 380f),
+                    label = "karaoke-line-height",
+                )
+                val wordRuns = remember(line, karaoke) {
+                    if (karaoke) karaokeWordRuns(line, lines.getOrNull(index + 1)?.timeMs, durationMs) else null
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1759,26 +1921,37 @@ private fun SyncedLyrics(
                         ) { if (line.timeMs >= 0) onSeek(line.timeMs) }
                         .padding(vertical = 7.dp),
                 ) {
-                    Text(
-                        text = line.text,
-                        color = lerpColor(
-                            c.onSurfaceVariant.copy(alpha = resting),
-                            c.onSurface,
-                            activation,
-                        ),
-                        fontSize = 17.sp,
-                        lineHeight = 24.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                val scale = 0.95f + 0.11f * activation
-                                scaleX = scale
-                                scaleY = scale
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                                alpha = 0.8f + 0.2f * activation
-                            },
-                    )
+                    val textModifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val scale = 0.95f + 0.11f * activation
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0f, 0.5f)
+                            alpha = 0.8f + 0.2f * activation
+                        }
+                    if (active && karaoke && wordRuns != null) {
+                        Text(
+                            text = karaokeAnnotated(line.text, wordRuns, positionMs, c),
+                            fontSize = fontSize.sp,
+                            lineHeight = lineHeight.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = textModifier,
+                        )
+                    } else {
+                        Text(
+                            text = line.text,
+                            color = lerpColor(
+                                c.onSurfaceVariant.copy(alpha = resting),
+                                c.onSurface,
+                                activation,
+                            ),
+                            fontSize = fontSize.sp,
+                            lineHeight = lineHeight.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                            modifier = textModifier,
+                        )
+                    }
                 }
             }
         }
@@ -1786,6 +1959,93 @@ private fun SyncedLyrics(
     }
 }
 
+/**
+ * The word runs karaoke sweeps over: the source's own word timings when it
+ * gave them, otherwise the line's span (its own end, the next line's start, or
+ * four seconds) split across its words by length.
+ */
+private fun karaokeWordRuns(line: LyricLine, nextLineMs: Long?, durationMs: Long): List<TimedRun>? {
+    if (line.timeMs < 0) return null
+    line.words.takeIf { it.isNotEmpty() }?.let { words ->
+        return words.map { LyricWord -> TimedRun(LyricWord.startMs, LyricWord.endMs, LyricWord.text) }
+    }
+    val words = line.text.split(Regex("\\s+")).filter(String::isNotEmpty)
+    if (words.isEmpty()) return null
+    val lineEnd = line.sungUntilMs ?: nextLineMs ?: minOf(line.timeMs + 4000, durationMs)
+    val span = (lineEnd - line.timeMs).coerceAtLeast(400)
+    val totalChars = words.sumOf { it.length }.coerceAtLeast(1)
+    var cursor = line.timeMs
+    return words.map { word ->
+        val slice = (span * word.length / totalChars).coerceAtLeast(120)
+        val run = TimedRun(cursor, cursor + slice, word)
+        cursor += slice
+        run
+    }
+}
+
+/**
+ * Word-by-word colouring: sung words in the accent colour, the word being sung
+ * emphasised, the rest still dim. Spans are matched into the (possibly
+ * transliterated) display text, falling back to a proportional split when a
+ * spelling changed.
+ */
+private fun karaokeAnnotated(
+    display: String,
+    runs: List<TimedRun>,
+    positionMs: Long,
+    c: androidx.compose.material3.ColorScheme,
+): androidx.compose.ui.text.AnnotatedString = androidx.compose.ui.text.buildAnnotatedString {
+    append(display)
+    val spans = runCatching {
+        var offset = 0
+        runs.map { run ->
+            val at = display.indexOf(run.text, offset).takeIf { it >= 0 && run.text.isNotEmpty() }
+                ?: throw IllegalStateException("word not in display text")
+            offset = at + run.text.length
+            at until (at + run.text.length)
+        }
+    }.getOrElse {
+        val usable = display.length.coerceAtLeast(1)
+        val totalChars = runs.sumOf { it.text.length }.coerceAtLeast(1)
+        var cursor = 0
+        runs.map { run ->
+            val slice = (run.text.length * usable) / totalChars
+            val range = cursor until (cursor + slice).coerceAtMost(usable)
+            cursor += slice
+            range
+        }
+    }
+    spans.forEachIndexed { index, range ->
+        if (range.isEmpty()) return@forEachIndexed
+        val run = runs[index]
+        when {
+            positionMs >= run.startMs && positionMs < run.endMs -> addStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    color = c.primary,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 23.sp,
+                ),
+                range.first,
+                range.last + 1,
+            )
+            positionMs >= run.endMs -> addStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    color = c.primary,
+                    fontWeight = FontWeight.ExtraBold,
+                ),
+                range.first,
+                range.last + 1,
+            )
+            else -> addStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    color = c.onSurface.copy(alpha = 0.4f),
+                ),
+                range.first,
+                range.last + 1,
+            )
+        }
+    }
+}
 
 private fun transliterate(text: String): String {
     if (text.isBlank()) return text

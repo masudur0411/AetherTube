@@ -927,6 +927,85 @@ private fun SettingsClickRow(
     }
 }
 
+/** Settings choices for the preferred audio language. Empty key = explicit Original. */
+private val AUDIO_LANGUAGE_CHOICES = listOf(
+    "" to "Original",
+    "language:hi" to "Hindi",
+    "language:en" to "English",
+    "language:bn" to "Bengali",
+    "language:ur" to "Urdu",
+    "language:ta" to "Tamil",
+    "language:te" to "Telugu",
+)
+
+@Composable
+private fun AudioLanguageDialog(
+    currentKey: String?,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = c.surfaceContainer),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = I18n.t("preferred_audio_language", "Preferred audio language"),
+                    fontFamily = RoundedHeavy,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = c.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Chosen language plays automatically when a video offers it; otherwise the video's original audio plays.",
+                    fontSize = 12.sp,
+                    color = c.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(14.dp))
+                AUDIO_LANGUAGE_CHOICES.forEach { (key, label) ->
+                    val selected = (currentKey ?: "") == key
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) c.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                            .pressable { onSelect(key) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = label,
+                            modifier = Modifier.weight(1f),
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            fontSize = 14.sp,
+                            color = if (selected) c.primary else c.onSurface,
+                        )
+                        if (selected) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = c.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun QualitySelectionDialog(
     title: String,
@@ -1258,6 +1337,7 @@ private fun DownloadFolderSelectionDialog(
 private fun GeneralModificationContent(context: Context) {
     val c = MaterialTheme.colorScheme
     var showVideoQualityDialog by remember { mutableStateOf(false) }
+    var showAudioLanguageDialog by remember { mutableStateOf(false) }
     var showShortsQualityDialog by remember { mutableStateOf(false) }
     var showFolderDialog by remember { mutableStateOf(false) }
 
@@ -1329,6 +1409,42 @@ private fun GeneralModificationContent(context: Context) {
         )
 
         HorizontalDivider(color = c.onSurface.copy(alpha = 0.08f))
+
+        HorizontalDivider(color = c.onSurface.copy(alpha = 0.08f))
+
+        SettingsSwitchRow(
+            title = I18n.t("hide_shorts_feed", "Hide Shorts from feed"),
+            subtitle = I18n.t("hide_shorts_feed_sub", "Remove the Shorts shelf from the Home feed"),
+            checked = PrivacyPrefs.hideShorts,
+            onCheckedChange = { PrivacyPrefs.updateHideShorts(it) },
+        )
+
+        HorizontalDivider(color = c.onSurface.copy(alpha = 0.08f))
+
+        SettingsSwitchRow(
+            title = I18n.t("hide_suggestions", "Hide suggestions"),
+            subtitle = I18n.t("hide_suggestions_sub", "Don't show suggested and related videos in the player"),
+            checked = PrivacyPrefs.hideSuggestions,
+            onCheckedChange = { PrivacyPrefs.updateHideSuggestions(it) },
+        )
+
+        HorizontalDivider(color = c.onSurface.copy(alpha = 0.08f))
+
+        SettingsSwitchRow(
+            title = I18n.t("incognito", "Incognito mode"),
+            subtitle = I18n.t("incognito_sub", "Don't save videos you watch into history"),
+            checked = PrivacyPrefs.incognito,
+            onCheckedChange = { PrivacyPrefs.updateIncognito(it) },
+        )
+
+        HorizontalDivider(color = c.onSurface.copy(alpha = 0.08f))
+
+        SettingsSwitchRow(
+            title = I18n.t("hide_history", "Hide watch history"),
+            subtitle = I18n.t("hide_history_sub", "Hide the History row in Library"),
+            checked = PrivacyPrefs.hideHistory,
+            onCheckedChange = { PrivacyPrefs.updateHideHistory(it) },
+        )
 
         Spacer(Modifier.height(8.dp))
         Text(
@@ -1409,6 +1525,14 @@ private fun GeneralModificationContent(context: Context) {
         HorizontalDivider(color = c.onSurface.copy(alpha = 0.08f))
 
         SettingsClickRow(
+            title = I18n.t("preferred_audio_language", "Preferred audio language"),
+            subtitle = AudioTrackPreference.label,
+            onClick = { showAudioLanguageDialog = true },
+        )
+
+        HorizontalDivider(color = c.onSurface.copy(alpha = 0.08f))
+
+        SettingsClickRow(
             title = I18n.t("shorts_quality", "Shorts Quality"),
             subtitle = QualityPreference.shortsQualityDisplay,
             onClick = { showShortsQualityDialog = true },
@@ -1455,6 +1579,17 @@ private fun GeneralModificationContent(context: Context) {
                 showVideoQualityDialog = false
             },
             onDismiss = { showVideoQualityDialog = false }
+        )
+    }
+
+    if (showAudioLanguageDialog) {
+        AudioLanguageDialog(
+            currentKey = AudioTrackPreference.key,
+            onSelect = { chosen ->
+                AudioTrackPreference.set(chosen, AUDIO_LANGUAGE_CHOICES.first { it.first == chosen }.second)
+                showAudioLanguageDialog = false
+            },
+            onDismiss = { showAudioLanguageDialog = false },
         )
     }
 

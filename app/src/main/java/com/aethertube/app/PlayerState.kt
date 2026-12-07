@@ -357,7 +357,8 @@ class PlayerState(private val scope: CoroutineScope) {
         current = item
         screenLocked = false
         // Record every play locally so Watch History works signed out too (#54).
-        WatchHistory.record(item)
+        // Incognito mode (manual toggle in Settings) pauses history recording.
+        if (!PrivacyPrefs.incognito) WatchHistory.record(item)
         if (isMusicMode) RecentMusic.record(item)
         details = null
         error = null
@@ -567,7 +568,7 @@ class PlayerState(private val scope: CoroutineScope) {
             skipNext()
             return
         }
-        val relList = details?.related.orEmpty().filter { it.id != currId }
+        val relList = if (PrivacyPrefs.hideSuggestions) emptyList() else details?.related.orEmpty().filter { it.id != currId }
 
         val next = if (isMusicMode) {
             relList.firstOrNull { isMusicTrack(it) } ?: relList.firstOrNull()
@@ -785,11 +786,14 @@ class PlayerState(private val scope: CoroutineScope) {
         }
     }
 
-    /** A saved language that this video does not offer falls back to Original, not silence. */
+    /**
+     * A saved language this video does not offer stays saved: [StreamSelection.selectAudio]
+     * falls back to the Original track for this video only, and the preference
+     * applies again on the next video that offers it. (The old behaviour reset
+     * the saved choice here, erasing it the first time a video lacked the dub.)
+     */
     private fun syncAudioPreference(info: org.schabi.newpipe.extractor.stream.StreamInfo) {
-        val wanted = AudioTrackPreference.key ?: return
-        val offered = StreamSelection.audioTracks(info)
-        if (offered.none { it.key == wanted || wanted.startsWith(it.key) }) AudioTrackPreference.reset()
+        // Intentionally kept as a no-op: the saved preference is never erased here.
     }
 
     /**
