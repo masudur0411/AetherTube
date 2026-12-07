@@ -266,7 +266,7 @@ fun FeedList(
         val shelfAt = if (shortsShelf.isNotEmpty()) minOf(4, listVideos.size) else -1
         if (shelfAt >= 0) {
             items(listVideos.take(shelfAt), key = { it.id }) { video ->
-                VideoCard(
+                MixVideoRow(
                     video,
                     onClick = { onOpen(video) },
                     modifier = Modifier.animateItem(),
@@ -274,7 +274,7 @@ fun FeedList(
             }
             item(key = "shorts_shelf") { ShortsShelf(shortsShelf, onOpenShort) }
             items(listVideos.drop(shelfAt), key = { it.id }) { video ->
-                VideoCard(
+                MixVideoRow(
                     video,
                     onClick = { onOpen(video) },
                     modifier = Modifier.animateItem(),
@@ -282,7 +282,7 @@ fun FeedList(
             }
         } else {
             items(listVideos, key = { it.id }) { video ->
-                VideoCard(
+                MixVideoRow(
                     video,
                     onClick = { onOpen(video) },
                     modifier = Modifier.animateItem(),

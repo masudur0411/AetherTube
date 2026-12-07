@@ -1,0 +1,370 @@
+package com.aethertube.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
+
+/**
+ * Mix design system: a Netflix x YouTube look. Fixed palette, cards on a
+ * near-black background, red accent, big rounded surfaces.
+ */
+object Mix {
+    val Bg = Color(0xFF0A0A0C)
+    val Card = Color(0xFF141417)
+    val CardHigh = Color(0xFF1A1A1F)
+    val CardHighest = Color(0xFF212126)
+    val Chip = Color(0xFF26262B)
+    val Border = Color(0xFF232329)
+    val BorderStrong = Color(0xFF2C2C31)
+    val Accent = Color(0xFFE50914)
+    val Text1 = Color(0xFFF5F5F7)
+    val Text2 = Color(0xFFA3A3AB)
+}
+
+@Composable
+fun MixSectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 9.dp),
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.5.sp,
+        letterSpacing = (-0.1).sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private fun mixMetaLine(video: VideoItem): String {
+    val views = if (video.isLive) {
+        video.views.takeIf { it >= 0 }?.let { "${formatCount(it)} watching" } ?: "Live"
+    } else {
+        video.views.takeIf { it >= 0 }?.let { "${formatCount(it)} views" }
+    }
+    val parts = listOfNotNull(
+        views,
+        if (!video.isLive) video.uploaded?.takeIf { it.isNotBlank() } else null,
+    )
+    return parts.joinToString(" · ").ifBlank { video.channel }
+}
+
+/** Feed row: thumbnail left, rounded 10dp, title + avatar + channel/views on the right. */
+@Composable
+fun MixVideoRow(
+    video: VideoItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val c = MaterialTheme.colorScheme
+    val menu = LocalVideoMenu.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .prefetchOnPress(video.id)
+            .pressable(pressedScale = 0.985f, onLongClick = { menu(video) }, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.width(152.dp)) {
+            Thumbnail(
+                video.thumbnail,
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                radius = 10,
+                videoId = video.id,
+            )
+            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(5.dp), small = true, isLive = video.isLive)
+            ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                video.title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChannelAvatar(video.feedAvatar(), video.channel, size = 22)
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    mixMetaLine(video),
+                    color = c.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+/** Home FEATURED hero: full-width poster card, bottom gradient, Play + My List. */
+@Composable
+fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit) {
+    val menu = LocalVideoMenu.current
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        Box(
+            Modifier
+                .padding(horizontal = 16.dp)
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(20.dp))
+                .prefetchOnPress(video.id)
+                .pressable(pressedScale = 0.99f, onLongClick = { menu(video) }, onClick = { onOpen(video) }),
+        ) {
+            Thumbnail(video.thumbnail, Modifier.fillMaxSize(), radius = 0, videoId = video.id)
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.5f to Color.Black.copy(alpha = 0.2f),
+                            1f to Color.Black.copy(alpha = 0.88f),
+                        ),
+                    ),
+            )
+            DurationPill(video.durationSec, Modifier.align(Alignment.TopEnd).padding(10.dp), isLive = video.isLive)
+            Column(Modifier.align(Alignment.BottomStart).padding(13.dp)) {
+                Text(
+                    "FEATURED",
+                    color = Mix.Accent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.2.sp,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    video.title,
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(9.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier
+                            .pressable { onOpen(video) }
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color.White)
+                            .padding(horizontal = 15.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Play", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    Row(
+                        Modifier
+                            .pressable {
+                                scope.launch { runCatching { InnerTube.setInWatchLater(video.id, true) } }
+                            }
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Mix.Chip)
+                            .padding(horizontal = 13.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("My List", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** TOP 10 row: horizontal posters with big outlined red numbers. */
+@Composable
+fun MixTop10Row(videos: List<VideoItem>, onOpen: (VideoItem) -> Unit) {
+    val strokeW = with(LocalDensity.current) { 3.dp.toPx() }
+    Column(Modifier.fillMaxWidth()) {
+        MixSectionTitle("Top 10 today")
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(videos.take(10), key = { _, v -> "top10-${v.id}" }) { index, video ->
+                Box(
+                    Modifier
+                        .width(126.dp)
+                        .height(192.dp)
+                        .pressable(pressedScale = 0.96f) { onOpen(video) },
+                ) {
+                    Thumbnail(
+                        video.thumbnail,
+                        Modifier
+                            .padding(start = 24.dp)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(9.dp)),
+                        radius = 0,
+                        videoId = video.id,
+                    )
+                    Text(
+                        (index + 1).toString(),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .zIndex(1f)
+                            .padding(bottom = 2.dp),
+                        style = TextStyle(
+                            fontFamily = RoundedHeavy,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 86.sp,
+                            color = Mix.Accent,
+                            drawStyle = Stroke(width = strokeW, join = StrokeJoin.Round),
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Shorts row: portrait cards with views + title over a bottom gradient. */
+@Composable
+fun MixShortsRow(shorts: List<VideoItem>, onOpenShort: (VideoItem) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        MixSectionTitle("Shorts")
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            items(shorts.take(12), key = { "mixshorts-${it.id}" }) { short ->
+                Box(
+                    Modifier
+                        .width(112.dp)
+                        .pressable(pressedScale = 0.96f) { onOpenShort(short) },
+                ) {
+                    Thumbnail(short.thumbnail, Modifier.fillMaxWidth().aspectRatio(9f / 16f), radius = 9, videoId = short.id)
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f)),
+                            ),
+                    )
+                    Column(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
+                        if (short.views > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Text(formatCount(short.views), color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            Spacer(Modifier.height(3.dp))
+                        }
+                        Text(
+                            short.title,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Continue watching: history items that still have a saved position. */
+fun mixContinueVideos(): List<VideoItem> =
+    WatchHistory.videos
+        .filter { !it.isShort && ResumeStore.progress(it.id) != null }
+        .take(12)
+
+@Composable
+fun MixContinueRow(videos: List<VideoItem>, onOpen: (VideoItem) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        MixSectionTitle("Continue watching")
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(videos, key = { "cw-${it.id}" }) { video ->
+                Column(
+                    Modifier
+                        .width(248.dp)
+                        .prefetchOnPress(video.id)
+                        .pressable(pressedScale = 0.97f) { onOpen(video) },
+                ) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+                        Thumbnail(video.thumbnail, Modifier.fillMaxSize(), radius = 0, videoId = video.id)
+                        DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true, isLive = video.isLive)
+                        ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        video.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ChannelAvatar(video.feedAvatar(), video.channel, size = 20)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            video.channel,
+                            color = c.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

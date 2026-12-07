@@ -147,13 +147,11 @@ fun HomeFilterChips(
             val isSelected = filter == selected
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(
                         when {
                             isSelected -> if (isDark || isAmoled) Color.White else Color.Black
-                            isAmoled -> Color(0xFF161616)
-                            isDark -> Color(0xFF272727)
-                            else -> Color(0xFFE5E5E5)
+                            else -> Mix.Chip
                         }
                     )
                     .pressable(pressedScale = 0.94f) { onSelect(filter) }
@@ -250,12 +248,36 @@ fun HomeScreen(
                 indicatorTop = top,
                 videos = filteredVideos,
                 filterScrollKey = activeFilter,
-                shortsShelf = if (activeFilter == HomeFilter.All && !PrivacyPrefs.hideShorts) lib.home.shorts else emptyList(),
+                shortsShelf = emptyList(),
                 onOpenShort = onOpenShorts,
                 header = {
                     if (!signedIn) {
                         item(key = "anon_banner") {
                             AnonHomeBanner(onSignIn = onSignIn, onSearch = onSearch)
+                        }
+                    }
+                    if (activeFilter == HomeFilter.All) {
+                        val hero = lib.home.videos.firstOrNull {
+                            !it.isLive && !it.isShort && !it.thumbnail.isNullOrBlank()
+                        }
+                        item(key = "mix_featured") {
+                            if (hero != null) MixFeaturedHero(hero, onOpen = onOpen)
+                        }
+                        if (!PrivacyPrefs.hideShorts) {
+                            item(key = "mix_shorts") {
+                                if (lib.home.shorts.isNotEmpty()) MixShortsRow(lib.home.shorts, onOpenShorts)
+                            }
+                        }
+                        item(key = "mix_top10") {
+                            val top10 = lib.home.videos
+                                .filter { !it.isLive && !it.isShort && it.views > 0 && it.id != hero?.id }
+                                .sortedByDescending { it.views }
+                                .take(10)
+                            if (top10.size >= 3) MixTop10Row(top10, onOpen)
+                        }
+                        item(key = "mix_continue") {
+                            val cw = mixContinueVideos()
+                            if (cw.isNotEmpty()) MixContinueRow(cw, onOpen)
                         }
                     }
                 },
@@ -288,13 +310,11 @@ fun SubFilterChips(
             val isSelected = filter == selected
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(
                         when {
                             isSelected -> if (isDark || isAmoled) Color.White else Color.Black
-                            isAmoled -> Color(0xFF161616)
-                            isDark -> Color(0xFF272727)
-                            else -> Color(0xFFE5E5E5)
+                            else -> Mix.Chip
                         }
                     )
                     .pressable(pressedScale = 0.94f) { onSelect(filter) }

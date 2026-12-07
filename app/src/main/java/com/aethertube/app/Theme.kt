@@ -510,15 +510,46 @@ private fun youTubeScheme(dark: Boolean): ColorScheme = if (!dark) lightColorSch
 val YTX_THEMES = listOf(ThemeChoice("YouTube", SEED_YOUTUBE)) + THEME_CHOICES
 
 
+/**
+ * Mix design: every scheme is remapped onto the fixed Mix palette, dark or
+ * light, so the whole app shares one look regardless of the chosen seed.
+ */
+private fun mixScheme(base: ColorScheme, dark: Boolean): ColorScheme = if (dark) base.copy(
+    primary = Mix.Accent, onPrimary = Color.White,
+    primaryContainer = Color(0xFF3A0A0E), onPrimaryContainer = Color(0xFFFFD5D8),
+    secondary = Color(0xFF9A9AA3), onSecondary = Color(0xFF101013),
+    secondaryContainer = Color(0xFF26262B), onSecondaryContainer = Color(0xFFE6E6EA),
+    tertiary = Mix.Accent,
+    tertiaryContainer = Color(0xFF26262B), onTertiaryContainer = Color(0xFFE6E6EA),
+    background = Mix.Bg, onBackground = Mix.Text1,
+    surface = Mix.Bg, onSurface = Mix.Text1,
+    surfaceVariant = Mix.Chip, onSurfaceVariant = Mix.Text2,
+    surfaceContainerLowest = Color(0xFF070709),
+    surfaceContainerLow = Color(0xFF101013),
+    surfaceContainer = Mix.Card,
+    surfaceContainerHigh = Mix.CardHigh,
+    surfaceContainerHighest = Mix.CardHighest,
+    outline = Mix.Border, outlineVariant = Mix.BorderStrong,
+    error = Color(0xFFFF5449), onError = Color(0xFF2A0000),
+) else base.copy(
+    // Light theme keeps its own readable surfaces, only the accent goes Mix red.
+    primary = Mix.Accent, onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFE1E3), onPrimaryContainer = Color(0xFF5C0A10),
+    tertiary = Mix.Accent,
+)
+
 fun schemeFor(context: Context, seedHex: String?, dark: Boolean): ColorScheme =
-    if (seedHex == null && ThemeSettings.wallpaperAvailable) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else if (seedHex.equals(SEED_YOUTUBE, ignoreCase = true)) {
-        youTubeScheme(dark)
-    } else {
-        val seedValue = seedHex ?: SEED_CREAM_ROSE
-        completeLedgiiScheme(seedValue, seedScheme(seedValue, dark))
-    }
+    mixScheme(
+        if (seedHex == null && ThemeSettings.wallpaperAvailable) {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else if (seedHex.equals(SEED_YOUTUBE, ignoreCase = true)) {
+            youTubeScheme(dark)
+        } else {
+            val seedValue = seedHex ?: SEED_CREAM_ROSE
+            completeLedgiiScheme(seedValue, seedScheme(seedValue, dark))
+        },
+        dark,
+    )
 
 @Composable
 fun isDarkTheme(): Boolean = when (ThemeSettings.mode) {
