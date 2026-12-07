@@ -508,7 +508,7 @@ fun ChannelScreen(
                         ChannelTab.Home -> {
                             val latest = latestEntries
                             if (latest.isNotEmpty()) {
-                                item(key = "latest_title") { SectionTitle(I18n.t("latest", "Latest")) }
+                                item(key = "latest_title") { MixSectionTitle(I18n.t("latest", "Latest")) }
                                 item(key = "latest") {
                                     val latestVisible by remember {
                                         derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "latest" } }
@@ -529,7 +529,7 @@ fun ChannelScreen(
                                 ?.take(2)
                                 ?.takeIf { it.isNotEmpty() }
                                 ?.let { series ->
-                                    item(key = "featured_title") { SectionTitle(I18n.t("featured_series", "Featured series")) }
+                                    item(key = "featured_title") { MixSectionTitle(I18n.t("featured_series", "Featured series")) }
                                     item(key = "featured_row") {
                                         val rowState = rememberLazyListState()
                                         LazyRow(
@@ -547,7 +547,7 @@ fun ChannelScreen(
                                 }
                             val plRow = state.home?.homePlaylists?.ifEmpty { state.playlists }.orEmpty().take(10)
                             if (plRow.isNotEmpty()) {
-                                item(key = "playlists_row_title") { SectionTitle(I18n.t("playlists", "Playlists")) }
+                                item(key = "playlists_row_title") { MixSectionTitle(I18n.t("playlists", "Playlists")) }
                                 item(key = "playlists_row") {
                                     PlaylistsRow(plRow, onOpenPlaylist, Modifier.then(contentMod))
                                 }
@@ -556,13 +556,13 @@ fun ChannelScreen(
                                 ?.firstOrNull { s -> s.title.contains("podcast", ignoreCase = true) || s.title.contains("पॉडकास्ट") }
                                 ?.takeIf { it.videos.isNotEmpty() }
                                 ?.let { pod ->
-                                    item(key = "podcast_title") { SectionTitle(I18n.t("podcast", "Podcast")) }
+                                    item(key = "podcast_title") { MixSectionTitle(I18n.t("podcast", "Podcast")) }
                                     item(key = "podcast") {
                                         PodcastCard(pod, onListen, Modifier.padding(horizontal = 16.dp, vertical = 6.dp).then(contentMod))
                                     }
                                 }
                             state.home?.suggested?.takeIf { it.isNotEmpty() }?.let { sug ->
-                                item(key = "suggest_title") { SectionTitle(I18n.t("channels_you_may_like", "Channels you may like")) }
+                                item(key = "suggest_title") { MixSectionTitle(I18n.t("channels_you_may_like", "Channels you may like")) }
                                 item(key = "suggest") {
                                     SuggestedRow(sug, onMessage, Modifier.then(contentMod))
                                 }
@@ -621,7 +621,7 @@ fun ChannelScreen(
                                 }
                             } else {
                                 items(state.liveVideos, key = { it.id }) { video ->
-                                    VideoCard(video, onClick = { onOpen(video) }, modifier = Modifier.animateItem().then(contentMod))
+                                    MixVideoRow(video, onClick = { onOpen(video) }, modifier = Modifier.animateItem().then(contentMod))
                                 }
                             }
                         }
