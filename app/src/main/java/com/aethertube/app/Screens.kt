@@ -773,7 +773,7 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        SectionTitle(I18n.t("subscriptions", "Subscriptions"), modifier = Modifier.padding(0.dp))
+                        MixSectionTitle(I18n.t("subscriptions", "Subscriptions"))
                         Text(
                             "All",
                             color = MaterialTheme.colorScheme.primary,
@@ -1398,7 +1398,7 @@ fun SearchScreen(
                 LaunchedEffect(state.generation) { list.scrollToItem(0) }
                 LazyColumn(state = list, contentPadding = contentPadding.withTop(top)) {
                 items(state.results, key = { it.id }) { video ->
-                    VideoCard(video, onClick = {
+                    MixVideoRow(video, onClick = {
                         val currentQuery = state.submitted.trim().ifEmpty { state.query.trim() }
                         if (currentQuery.isNotEmpty()) {
                             SearchHistory.add(currentQuery)

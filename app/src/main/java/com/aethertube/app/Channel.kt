@@ -482,12 +482,20 @@ fun ChannelScreen(
                     item(key = "hero") {
                         ChannelHero(
                             d = d,
-                            subscribed = state.subscribed,
                             statusTop = statusTop,
                             scrollOffsetPx = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else 1200 },
                             collapse = heroProgress,
-                            onSubscribe = { state.toggleSubscribe(onMessage) },
                         )
+                    }
+                    item(key = "subbar") {
+                        state.subscribed?.let { sub ->
+                            ChannelSubscribeBar(
+                                channelId = d.id,
+                                subscribed = sub,
+                                onSubscribe = { state.toggleSubscribe(onMessage) },
+                                modifier = Modifier.then(contentMod),
+                            )
+                        }
                     }
                     item(key = "tabs") {
                         ChannelTabStrip(
@@ -522,8 +530,19 @@ fun ChannelScreen(
                                 ?.takeIf { it.isNotEmpty() }
                                 ?.let { series ->
                                     item(key = "featured_title") { SectionTitle(I18n.t("featured_series", "Featured series")) }
-                                    items(series, key = { "series_" + (it.playlistId ?: it.title) }) { shelf ->
-                                        SeriesCard(shelf, onOpenPlaylist, Modifier.padding(horizontal = 16.dp, vertical = 6.dp).then(contentMod))
+                                    item(key = "featured_row") {
+                                        val rowState = rememberLazyListState()
+                                        LazyRow(
+                                            state = rowState,
+                                            flingBehavior = rememberSnapFlingBehavior(rowState),
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.then(contentMod),
+                                        ) {
+                                            items(series, key = { "series_" + (it.playlistId ?: it.title) }) { shelf ->
+                                                SeriesCard(shelf, onOpenPlaylist)
+                                            }
+                                        }
                                     }
                                 }
                             val plRow = state.home?.homePlaylists?.ifEmpty { state.playlists }.orEmpty().take(10)
@@ -551,7 +570,7 @@ fun ChannelScreen(
                         }
                         ChannelTab.Videos -> {
                             items(state.videos, key = { it.id }) { video ->
-                                VideoCard(video, onClick = { onOpen(video) }, modifier = Modifier.animateItem().then(contentMod))
+                                MixVideoRow(video, onClick = { onOpen(video) }, modifier = Modifier.animateItem().then(contentMod))
                             }
                             if (state.loading || state.hasMore) item {
                                 Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) {
@@ -707,7 +726,7 @@ private fun SectionTitle(text: String) {
     Text(
         text,
         color = MaterialTheme.colorScheme.onSurface,
-        fontSize = 15.sp,
+        fontSize = 15.5.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
     )
@@ -716,13 +735,12 @@ private fun SectionTitle(text: String) {
 @Composable
 private fun ChannelHero(
     d: ChannelDetails,
-    subscribed: Boolean?,
     statusTop: androidx.compose.ui.unit.Dp,
     scrollOffsetPx: () -> Int,
     collapse: Float,
-    onSubscribe: () -> Unit,
 ) {
     val density = LocalDensity.current
+    val c = MaterialTheme.colorScheme
     var bannerFailed by remember(d.banner) { mutableStateOf(false) }
     val banner = d.banner
 
@@ -775,7 +793,8 @@ private fun ChannelHero(
                         0f to Color.Black.copy(alpha = 0.38f),
                         0.24f to Color.Transparent,
                         0.42f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.74f),
+                        0.78f to Color.Black.copy(alpha = 0.42f),
+                        1f to (if (isDarkTheme()) c.background else Color.Black.copy(alpha = 0.74f)),
                     ),
                 ),
         )
@@ -814,10 +833,6 @@ private fun ChannelHero(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                subscribed?.let { sub ->
-                    Spacer(Modifier.width(12.dp))
-                    HeroSubscribePill(sub, onSubscribe)
-                }
             }
             if (d.description.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
@@ -834,35 +849,70 @@ private fun ChannelHero(
     }
 }
 
+/** Bell preference per channel, stored locally (no server notification API). */
+private object ChannelBellPrefs {
+    fun get(ctx: android.content.Context, id: String): Boolean =
+        ctx.getSharedPreferences("channel_bells", android.content.Context.MODE_PRIVATE).getBoolean(id, true)
+
+    fun set(ctx: android.content.Context, id: String, on: Boolean) {
+        ctx.getSharedPreferences("channel_bells", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean(id, on).apply()
+    }
+}
+
+/** Full-width red Subscribe bar + bell button (Mix). */
 @Composable
-private fun HeroSubscribePill(subscribed: Boolean, onClick: () -> Unit) {
-    val container by animateColorAsState(
-        targetValue = if (subscribed) Color.White.copy(alpha = 0.22f) else Color.White,
-        animationSpec = tween(240, easing = Motion.Emphasized),
-        label = "heroSubContainer",
-    )
-    val content by animateColorAsState(
-        targetValue = if (subscribed) Color.White else Color.Black,
-        animationSpec = tween(240, easing = Motion.Emphasized),
-        label = "heroSubContent",
-    )
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(container)
-            .pressable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+private fun ChannelSubscribeBar(
+    channelId: String,
+    subscribed: Boolean,
+    onSubscribe: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var bellOn by remember(channelId) { mutableStateOf(ChannelBellPrefs.get(context, channelId)) }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (subscribed) {
-                Icon(Icons.Rounded.NotificationsActive, null, Modifier.size(15.dp), tint = content)
-                Spacer(Modifier.width(5.dp))
-            }
+        Box(
+            Modifier
+                .weight(1f)
+                .height(40.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(if (subscribed) c.secondaryContainer else Mix.Accent)
+                .pressable(onClick = onSubscribe),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
                 if (subscribed) I18n.t("subscribed", "Subscribed") else I18n.t("subscribe", "Subscribe"),
-                color = content,
+                color = if (subscribed) c.onSecondaryContainer else Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.5.sp,
+            )
+        }
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(c.secondaryContainer)
+                .pressable(enabled = subscribed) {
+                    bellOn = !bellOn
+                    ChannelBellPrefs.set(context, channelId, bellOn)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.NotificationsActive,
+                contentDescription = if (bellOn) "Notifications on" else "Notifications off",
+                tint = when {
+                    !subscribed -> c.onSurface.copy(alpha = 0.35f)
+                    bellOn -> c.onSecondaryContainer
+                    else -> c.onSecondaryContainer.copy(alpha = 0.4f)
+                },
+                modifier = Modifier.size(20.dp),
             )
         }
     }

@@ -189,6 +189,7 @@ fun SettingsScreen(
                         title = I18n.t("appearance_theme", "Appearance & Theme"),
                         subtitle = I18n.t("appearance_sub", "Theme mode, color palette and UI style"),
                         onClick = { activeFloatingSection = SettingsFloatingSection.APPEARANCE },
+                        tint = Color(0xFFE50914),
                     )
                 }
 
@@ -199,6 +200,7 @@ fun SettingsScreen(
                         title = I18n.t("general_modification", "General Modification"),
                         subtitle = I18n.t("general_modification_sub", "Font, gestures, quality & downloads"),
                         onClick = { activeFloatingSection = SettingsFloatingSection.GENERAL_MODS },
+                        tint = Color(0xFF4CC9F0),
                     )
                 }
 
@@ -209,6 +211,7 @@ fun SettingsScreen(
                         title = I18n.t("language", "Language"),
                         subtitle = LanguageSettings.currentDisplay(),
                         onClick = { activeFloatingSection = SettingsFloatingSection.LANGUAGE },
+                        tint = Color(0xFFFFC24B),
                     )
                 }
 
@@ -219,6 +222,7 @@ fun SettingsScreen(
                         title = I18n.t("storage_usage", "Storage Usage"),
                         subtitle = I18n.t("storage_sub", "See phone storage & clear AetherTube cache"),
                         onClick = { activeFloatingSection = SettingsFloatingSection.STORAGE_USAGE },
+                        tint = Color(0xFF5AD19A),
                     )
                 }
 
@@ -228,6 +232,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Info,
                         title = I18n.t("version", "Version"),
                         subtitle = "AetherTube ${BuildConfig.VERSION_NAME}",
+                        tint = Color(0xFF9AA0FF),
                         trailing = {
                             Box(
                                 modifier = Modifier
@@ -561,11 +566,11 @@ private enum class SettingsFloatingSection {
 private fun SettingsSectionHeader(title: String) {
     val c = MaterialTheme.colorScheme
     Text(
-        text = title,
+        text = title.uppercase(),
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         color = c.onSurfaceVariant.copy(alpha = 0.72f),
-        letterSpacing = 0.6.sp,
+        letterSpacing = 1.1.sp,
         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
     )
 }
@@ -580,7 +585,7 @@ private fun SettingsCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(c.surfaceContainerHigh),
+            .background(if (isDarkTheme()) Mix.Card else c.surfaceContainerHigh),
         content = content,
     )
 }
@@ -592,6 +597,7 @@ private fun SettingsRow(
     subtitle: String,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    tint: Color? = null,
 ) {
     val c = MaterialTheme.colorScheme
     Row(
@@ -604,14 +610,14 @@ private fun SettingsRow(
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .clip(CircleShape)
-                .background(c.surfaceContainerHighest),
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint?.copy(alpha = 0.20f) ?: c.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = c.onSurface,
+                tint = tint ?: c.onSurface,
                 modifier = Modifier.size(19.dp),
             )
         }
@@ -2064,7 +2070,14 @@ private fun SettingsProfileCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(c.surfaceContainerHigh)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Mix.Accent.copy(alpha = 0.30f),
+                        c.surfaceContainerHigh,
+                    ),
+                ),
+            )
             .padding(vertical = 2.dp)
     ) {
         Row(
