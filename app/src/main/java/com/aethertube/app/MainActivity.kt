@@ -16,7 +16,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import android.os.SystemClock
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -112,9 +111,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -410,31 +406,6 @@ fun AetherTubeApp() {
     }
     val hasMini = player.current != null
 
-    // Phase 3: the floating pill hides on scroll-down and returns on scroll-up or stop.
-    var barHidden by remember { mutableStateOf(false) }
-    var lastNavScrollAt by remember { mutableStateOf(0L) }
-    val navHideConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                val dy = consumed.y
-                if (dy < -6f) {
-                    barHidden = true
-                    lastNavScrollAt = SystemClock.elapsedRealtime()
-                } else if (dy > 6f) {
-                    lastNavScrollAt = SystemClock.elapsedRealtime()
-                    barHidden = false
-                }
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-        }
-    }
-    LaunchedEffect(lastNavScrollAt, barHidden) {
-        if (!barHidden) return@LaunchedEffect
-        kotlinx.coroutines.delay(300)
-        barHidden = false
-    }
-    LaunchedEffect(tab, openChannel, openPlaylist) { barHidden = false }
-
     val contentPadding = if (TvMode.isTv) {
         // TV navigates from a right-side rail instead of the bottom bar.
         PaddingValues(end = 92.dp, bottom = (if (hasMini) MiniHeight + MiniGap else 0.dp) + 24.dp)
@@ -628,7 +599,7 @@ fun AetherTubeApp() {
             with(density) {
                 val w = constraints.maxWidth.toFloat()
                 val h = constraints.maxHeight.toFloat()
-                val miniBottom = h - (stackBottom + 12.dp).toPx()
+                val miniBottom = h - (navTop + MiniGap).toPx()
                 val side = StageSideGap.toPx()
                 val stageTop = stageTopPx
                 val stage = Rect(side, stageTop, w - side, stageTop + (w - 2 * side) / stageAspect)
@@ -691,7 +662,6 @@ fun AetherTubeApp() {
                 .fillMaxSize()
                 .layerBackdrop(pageBackdrop)
                 .background(c.surface)
-                .nestedScroll(navHideConnection)
                 .graphicsLayer {
                     rotationY = appFlipRotation.value
                     cameraDistance = 16f
@@ -828,12 +798,6 @@ fun AetherTubeApp() {
                         shortsEntry = video
                     },
                     onMessage = { player.actionMessage = it },
-                    onOpenPlaylist = { ref -> openPlaylist = ref },
-                    onListen = { video ->
-                        AudioOnly.set(true)
-                        player.open(video)
-                    },
-                    playerHasVideo = player.current != null,
                 )
             }
         }
@@ -881,7 +845,7 @@ fun AetherTubeApp() {
                     backdrop = pageBackdrop,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(start = 16.dp, end = 16.dp, bottom = stackBottom + 12.dp)
+                        .padding(start = 16.dp, end = 16.dp, bottom = navTop + MiniGap)
                         .widthIn(max = MiniWidth)
                         .graphicsLayer {
                             translationY = dismiss.value
@@ -978,19 +942,13 @@ fun AetherTubeApp() {
                     .padding(end = 10.dp),
             )
         }
-        // With a mini player on screen the pill sits ABOVE it; the mini owns the bottom edge.
-        val barBottomPad by animateDpAsState(
-            targetValue = if (hasMini) stackBottom + 12.dp + MiniHeight + MiniGap else stackBottom + NavLift,
-            animationSpec = tween(200, easing = Motion.Emphasized),
-            label = "barBottomPad",
-        )
         AnimatedVisibility(
-            visible = showBottomBar && !TvMode.isTv && !barHidden && openChannel == null,
-            enter = slideInVertically(tween(200, easing = Motion.Emphasized)) { it } + fadeIn(tween(160)),
+            visible = showBottomBar && !TvMode.isTv,
+            enter = slideInVertically(tween(260, easing = Motion.Emphasized)) { it } + fadeIn(tween(160)),
             exit = slideOutVertically(tween(200, easing = Motion.Emphasized)) { it } + fadeOut(tween(140)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(start = 16.dp, end = 16.dp, bottom = barBottomPad)
+                .padding(start = 16.dp, end = 16.dp, bottom = stackBottom + NavLift)
                 .widthIn(max = NavWidth)
                 .fillMaxWidth(),
         ) {

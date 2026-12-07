@@ -1107,14 +1107,13 @@ fun sharpenChannelAvatarUrl(url: String, minEdgePx: Int): String {
     val normalized = normalizeChannelAvatarUrl(url)
     val m = Regex("=s(\\d+)").find(normalized) ?: return normalized
     val current = m.groupValues[1].toIntOrNull() ?: return normalized
-    val isYtc = "/ytc/" in normalized
-    if (isYtc) {
-        // ytc avatars only ever render at s96, whatever size is requested.
+    if ("/ytc/" in normalized && current > 96 && "googleusercontent.com" !in normalized) {
         return normalized.replace(Regex("=s\\d+"), "=s96")
     }
     if (current >= minEdgePx) return normalized
 
-    val edge = minOf(minEdgePx, 800).coerceAtLeast(current)
+    val ceiling = if ("/ytc/" in normalized && "googleusercontent.com" !in normalized) 96 else 800
+    val edge = minOf(minEdgePx, ceiling).coerceAtLeast(current)
     return normalized.replace(Regex("=s\\d+"), "=s$edge")
 }
 

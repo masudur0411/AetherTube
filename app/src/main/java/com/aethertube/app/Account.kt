@@ -31,38 +31,6 @@ data class ChannelIdentity(val pageId: String, val name: String, val handle: Str
 
 data class PlaylistRef(val id: String, val title: String, val thumbnail: String?, val subtitle: String?)
 
-// Channel home-page redesign (v0.0.6): parsed channel HOME browse data.
-data class ChannelPlaylistCard(
-    val id: String,
-    val title: String,
-    val thumbnail: String?,
-    val count: Int,
-    val isPodcast: Boolean = false,
-)
-
-data class ChannelSuggestCard(
-    val id: String,
-    val name: String,
-    val avatar: String?,
-    val subscribers: Long,
-    val handle: String?,
-)
-
-data class ChannelHomeShelf(
-    val title: String,
-    val playlistId: String?,
-    val videos: List<VideoItem>,
-    val playlists: List<ChannelPlaylistCard>,
-)
-
-data class ChannelHomeData(
-    val shelves: List<ChannelHomeShelf>,
-    val homePlaylists: List<ChannelPlaylistCard>,
-    val suggested: List<ChannelSuggestCard>,
-    val tabTitles: List<String>,
-    val tabParams: Map<String, String>,
-)
-
 fun highResMusicThumbnail(url: String?): String? {
     if (url.isNullOrBlank()) return null
     var u = url
@@ -2348,8 +2316,7 @@ object InnerTube {
     internal fun parseViews(text: String?): Long {
         val t = text?.lowercase()?.replace(",", "")?.trim() ?: return -1
         if (t.startsWith("no ") || t.startsWith("कोई ") || t.startsWith("sin ")) return 0
-        val croreHit = "करोड़" in t || "crore" in t || Regex("\\d\\s*cr\\b").containsMatchIn(t)
-        if (croreHit) {
+        if ("करोड़" in t || "cr" in t) {
             val num = Regex("([\\d.]+)").find(t)?.groupValues?.get(1)?.toDoubleOrNull() ?: return -1
             return (num * 10_000_000).toLong()
         }
@@ -2437,165 +2404,6 @@ object InnerTube {
 
     private val VERIFIED_CHANNEL_LABEL = Regex("verified|official artist", RegexOption.IGNORE_CASE)
     private val VIDEO_COUNT_IN_LINE = Regex("""[\d,.]+[kmb]?\s+videos\b""", RegexOption.IGNORE_CASE)
-
-    // ---- Channel HOME tab (v0.0.6) ----
-
-    suspend fun channelHome(channelId: String): ChannelHomeData? = withContext(Dispatchers.IO) {
-        val root = runCatching { postAny("browse", JSONObject().put("browseId", channelId)) }.getOrNull()
-            ?: return@withContext null
-        parseChannelHome(root)
-    }
-
-    suspend fun channelPlaylists(channelId: String, params: String?, next: String? = null): Pair<List<ChannelPlaylistCard>, String?> =
-        withContext(Dispatchers.IO) {
-            if (params.isNullOrBlank()) return@withContext emptyList<ChannelPlaylistCard>() to null
-            val body = if (next != null) JSONObject().put("continuation", next)
-            else JSONObject().put("browseId", channelId).put("params", params)
-            val root = runCatching { postAny("browse", body) }.getOrNull()
-                ?: return@withContext emptyList<ChannelPlaylistCard>() to null
-            parsePlaylistCards(root)
-        }
-
-    internal fun parseChannelHome(root: JSONObject): ChannelHomeData {
-        val shelves = ArrayList<ChannelHomeShelf>()
-        val homePlaylists = ArrayList<ChannelPlaylistCard>()
-        val suggested = ArrayList<ChannelSuggestCard>()
-        val tabTitles = ArrayList<String>()
-        val tabParams = LinkedHashMap<String, String>()
-        var selected = 0
-
-        val tabsArr = root.optJSONObject("contents")
-            ?.optJSONObject("twoColumnBrowseResultsRenderer")?.optJSONArray("tabs")
-        tabsArr?.let { tabs ->
-            for (i in 0 until tabs.length()) {
-                val tr = tabs.optJSONObject(i)?.optJSONObject("tabRenderer") ?: continue
-                val title = tr.optString("title").trim()
-                if (title.isNotEmpty()) {
-                    tabTitles.add(title)
-                    tr.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")?.optString("params")
-                        ?.takeIf { it.isNotBlank() }?.let { tabParams[title] = it }
-                }
-                if (tr.optBoolean("selected")) selected = i
-            }
-        }
-
-        val content = tabsArr?.optJSONObject(selected)?.optJSONObject("tabRenderer")?.optJSONObject("content")
-        var sections: JSONArray? = content?.optJSONObject("sectionListRenderer")?.optJSONArray("contents")
-        if (sections == null) {
-            root.walk { key, obj ->
-                if (key == "sectionListRenderer" && sections == null) {
-                    obj.optJSONArray("contents")?.let { sections = it }
-                }
-            }
-        }
-        sections?.let { secs ->
-            for (i in 0 until secs.length()) {
-                val inner = secs.optJSONObject(i)?.optJSONArray("contents") ?: continue
-                for (j in 0 until inner.length()) {
-                    inner.optJSONObject(j)?.optJSONObject("shelfRenderer")?.let { sh ->
-                        parseChannelShelf(sh, shelves, homePlaylists, suggested)
-                    }
-                }
-            }
-        }
-        return ChannelHomeData(shelves, homePlaylists, suggested, tabTitles, tabParams)
-    }
-
-    private fun parseChannelShelf(
-        shelf: JSONObject,
-        shelves: MutableList<ChannelHomeShelf>,
-        homePlaylists: MutableList<ChannelPlaylistCard>,
-        suggested: MutableList<ChannelSuggestCard>,
-    ) {
-        val title = shelf.optJSONObject("title")
-            ?.let { it.text("text") ?: it.optString("simpleText").ifBlank { null } }.orEmpty()
-        val contents = shelf.optJSONObject("content")
-        val items = contents?.optJSONObject("horizontalListRenderer")?.optJSONArray("items")
-            ?: contents?.optJSONObject("gridRenderer")?.optJSONArray("items")
-            ?: contents?.optJSONObject("expandedShelfContentsRenderer")?.optJSONArray("items")
-        val vids = ArrayList<VideoItem>()
-        val pls = ArrayList<ChannelPlaylistCard>()
-        val chans = ArrayList<ChannelSuggestCard>()
-        items?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val lv = o.optJSONObject("lockupViewModel")
-                if (lv != null) {
-                    when (lv.optString("contentType")) {
-                        "LOCKUP_CONTENT_TYPE_VIDEO" ->
-                            if (!isMembersOnly(lv) && !isMovie(lv)) parseLockup(lv)?.let { vids.add(it) }
-                        "LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_PODCAST", "LOCKUP_CONTENT_TYPE_SHOW" ->
-                            parsePlaylistLockup(lv)?.let { p -> if (pls.none { it.id == p.id }) pls.add(p) }
-                    }
-                } else {
-                    (o.optJSONObject("gridChannelRenderer") ?: o.optJSONObject("channelRenderer"))?.let { cr ->
-                        parseChannelCard(cr)?.let { c -> if (chans.none { it.id == c.id }) chans.add(c) }
-                    }
-                }
-            }
-        }
-        if (chans.isNotEmpty()) {
-            suggested.addAll(chans.filter { c -> suggested.none { it.id == c.id } })
-            return
-        }
-        if (vids.isEmpty() && pls.isEmpty()) return
-        val plId = shelf.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
-            ?.takeIf { it.startsWith("VL") }?.removePrefix("VL")
-        if (shelves.none { it.title == title && it.playlistId == plId }) {
-            shelves.add(ChannelHomeShelf(title, plId, vids, pls))
-        }
-        pls.forEach { p -> if (homePlaylists.none { it.id == p.id }) homePlaylists.add(p) }
-    }
-
-    private fun parsePlaylistLockup(o: JSONObject): ChannelPlaylistCard? {
-        val id = o.optString("contentId").removePrefix("VL").ifBlank { return null }
-        val meta = o.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel") ?: return null
-        val title = meta.optJSONObject("title")?.optString("content")?.ifBlank { null } ?: return null
-        val primary = o.optJSONObject("contentImage")?.optJSONObject("collectionThumbnailViewModel")
-            ?.optJSONObject("primaryThumbnail")?.optJSONObject("thumbnailViewModel")
-        val thumb = primary?.optJSONObject("image")?.optJSONArray("sources")?.widestSourceUrl()?.let { absoluteUrl(it) }
-        var count = 0
-        primary?.optJSONArray("overlays")?.let { ov ->
-            for (i in 0 until ov.length()) {
-                val badges = ov.optJSONObject(i)?.optJSONObject("thumbnailOverlayBadgeViewModel")
-                    ?.optJSONArray("thumbnailBadges") ?: continue
-                for (j in 0 until badges.length()) {
-                    val t = badges.optJSONObject(j)?.optString("text") ?: continue
-                    if (t.contains("video", ignoreCase = true)) count = parseViews(t).toInt().coerceAtLeast(0)
-                }
-            }
-        }
-        val isPodcast = o.optString("contentType") == "LOCKUP_CONTENT_TYPE_PODCAST"
-        return ChannelPlaylistCard(id, title, thumb, count, isPodcast)
-    }
-
-    private fun parseChannelCard(o: JSONObject): ChannelSuggestCard? {
-        val id = o.optString("channelId").ifBlank { return null }
-        val name = o.optJSONObject("title")?.text("text")?.ifBlank { null } ?: return null
-        val avatar = o.optJSONObject("thumbnail")?.optJSONArray("thumbnails")?.widestSourceUrl()?.let { absoluteUrl(it) }
-        val subs = parseViews(o.optJSONObject("subscriberCountText")?.text("text"))
-        val handle = o.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("canonicalBaseUrl")
-            ?.takeIf { it.startsWith("/@") }?.removePrefix("/")
-        return ChannelSuggestCard(id, name, avatar, subs, handle)
-    }
-
-    private fun parsePlaylistCards(root: JSONObject): Pair<List<ChannelPlaylistCard>, String?> {
-        val out = ArrayList<ChannelPlaylistCard>()
-        var cont: String? = null
-        root.walk { key, obj ->
-            when (key) {
-                "lockupViewModel" -> when (obj.optString("contentType")) {
-                    "LOCKUP_CONTENT_TYPE_PLAYLIST", "LOCKUP_CONTENT_TYPE_PODCAST", "LOCKUP_CONTENT_TYPE_SHOW" ->
-                        parsePlaylistLockup(obj)?.let { p -> if (out.none { it.id == p.id }) out.add(p) }
-                }
-                "continuationItemRenderer" -> if (cont == null) {
-                    cont = obj.optJSONObject("continuationEndpoint")
-                        ?.optJSONObject("continuationCommand")?.optString("token")?.ifBlank { null }
-                }
-            }
-        }
-        return out to cont
-    }
 }
 
 

@@ -64,10 +64,8 @@ class InnerTubeParseTest {
         val page = InnerTube.parseFeed(fixture("search"))
         assertTrue("got ${page.videos.size}", page.videos.size >= 10)
         assertNotNull("search continuation", page.next)
-        // Shorts entries are intentionally included by the shorts merge and
-        // carry no channel name, so assert on the absolute number of named rows.
-        assertTrue("channel names", page.videos.count { it.channel.isNotBlank() } >= 10)
-        assertTrue("view counts", page.videos.count { it.views > 0 } >= 10)
+        assertTrue("channel names", page.videos.count { it.channel.isNotBlank() } >= page.videos.size * 0.8)
+        assertTrue("view counts", page.videos.count { it.views > 0 } >= page.videos.size * 0.8)
         assertTrue(
             "high-res thumbnails from InnerTube, not hqdefault placeholders",
             page.videos.count { !it.thumbnail.orEmpty().endsWith("/hqdefault.jpg") } >= page.videos.size * 0.8,
