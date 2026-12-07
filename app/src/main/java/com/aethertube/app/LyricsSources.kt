@@ -6,8 +6,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicReference
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -49,18 +56,29 @@ enum class LyricsProviderName(val label: String, val wordSynced: Boolean) {
     GENIUS("Genius", false),
 }
 
-/** Per-install karaoke toggle (Settings lives in the lyrics panel header). */
+/** Per-install lyric settings (the panel header holds the controls). */
 object LyricsPrefs {
     private const val PREFS = "lyrics_prefs"
     private const val K_KARAOKE = "karaoke_on"
+    private const val K_OFFSET = "offset_ms"
     private var prefs: SharedPreferences? = null
 
     var karaoke by mutableStateOf(false)
         private set
 
+    /**
+     * The global lyrics offset in milliseconds (BitChord's
+     * AppSettings.lyricsOffsetMs): shifted onto every provider's timings at
+     * render time, word and line alike. Positive delays the lyrics; the cure
+     * when one song's video edit still differs from the lyrics master.
+     */
+    var offsetMs by mutableStateOf(0)
+        private set
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also {
             karaoke = it.getBoolean(K_KARAOKE, false)
+            offsetMs = it.getInt(K_OFFSET, 0).coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
         }
     }
 
@@ -68,6 +86,154 @@ object LyricsPrefs {
         karaoke = on
         prefs?.edit()?.putBoolean(K_KARAOKE, on)?.apply()
     }
+
+    fun updateOffset(value: Int) {
+        val clamped = value.coerceIn(MIN_OFFSET_MS, MAX_OFFSET_MS)
+        offsetMs = clamped
+        prefs?.edit()?.putInt(K_OFFSET, clamped)?.apply()
+    }
+
+    const val MIN_OFFSET_MS = -5000
+    const val MAX_OFFSET_MS = 5000
+}
+
+/**
+ * A YouTube title as a lyrics database would have indexed it — BitChord's
+ * LyricsQuery. Only credits and packaging come off: who else is on the record,
+ * and how the upload was labelled. Anything that names a *different recording*
+ * stays — "(Remix)", "(Live)", "(Remastered 2011)" — because a bracket that
+ * looks the same is not the same bracket.
+ */
+internal object LyricsQuery {
+    private val CREDITS = listOf(
+        // Bracketed credits: (feat. X), [ft. X], (with X).
+        Regex("""\s*[(\[]\s*(feat|ft|featuring|with)\b[^)\]]*[)\]]""", RegexOption.IGNORE_CASE),
+        // The same, unbracketed and running to the end of the title.
+        Regex("""\s+(feat|ft|featuring)\.?\s+.*$""", RegexOption.IGNORE_CASE),
+        // How the upload was labelled, not what was recorded.
+        Regex(
+            """\s*[(\[]\s*(official\s*)?(music\s*)?""" +
+                """(video|audio|visuali[sz]er|lyrics?\s*video|lyrics?|m/?v|hd|hq|4k|full\s*song)\s*[)\]]""",
+            RegexOption.IGNORE_CASE,
+        ),
+        Regex("""\s*[(\[]\s*official\s*[)\]]""", RegexOption.IGNORE_CASE),
+    )
+    private val NOISE = Regex(
+        """\b(?:official\s+(?:music\s+)?(?:video|audio)|lyrical(?:\s+video)?|full\s+song|4k\s+video|hd\s+video|music\s+video)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PRODUCER_TAGS = Regex("""(?i)\b(?:prod(?:uced)?\.?(?:\s+by)?)\s+.*$""")
+    private val WHITESPACE = Regex("""\s+""")
+    private const val SEPARATOR = " | "
+
+    fun forSearch(raw: String): String {
+        var value = raw.replace(PRODUCER_TAGS, " ")
+        CREDITS.forEach { value = it.replace(value, " ") }
+        value = value.replace(NOISE, " ").substringBefore(SEPARATOR)
+        return value.replace(WHITESPACE, " ").trim().ifBlank { raw.trim() }
+    }
+
+    /** The credited artist, with YouTube's auto-channel " - Topic" off. */
+    fun forArtist(raw: String): String = raw
+        .replace(PRODUCER_TAGS, " ")
+        .substringBefore(SEPARATOR)
+        .replace(Regex("""\s*-\s*Topic\s*$""", RegexOption.IGNORE_CASE), "")
+        .split(",", "·", "&", "feat.", "ft.", " - ")
+        .firstOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: raw.trim()
+}
+
+/** One candidate recording, as the matching step sees it. */
+internal data class RecordingHit(
+    val title: String? = null,
+    val artist: String? = null,
+    /** Seconds, fractional where the host gives it. */
+    val durationSec: Double? = null,
+    val isrc: String? = null,
+    /** `word` or `line`; the document itself is the authority. */
+    val timingType: String? = null,
+    val lyricsUrl: String? = null,
+)
+
+/** `CC-XXX-YY-NNNNN` without the dashes — an ISRC, and nothing else goes in a path. */
+internal val LYRICS_ISRC = Regex("""[A-Z]{2}[A-Z0-9]{3}\d{7}""")
+
+/** How far a hit's length may be from the playing track's (BitChord's tolerance). */
+internal const val LYRICS_DURATION_TOLERANCE_SECONDS = 3.0
+
+internal fun lyricsNormalized(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(Regex("""\p{Mn}+"""), "")
+        .lowercase(Locale.ROOT)
+        .map { if (it.isLetterOrDigit()) it else ' ' }
+        .joinToString("")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+
+/** "Song (Live) - 2011 Remaster" → "song". */
+internal fun lyricsCoreOf(title: String): String =
+    lyricsNormalized(title.replace(Regex("""[(\[][^)\]]*[)\]]"""), " ").substringBefore(" - "))
+        .ifEmpty { lyricsNormalized(title) }
+
+/** The version words in the parts [lyricsCoreOf] throws away. */
+internal fun lyricsVersionOf(title: String): Set<String> {
+    val extras = Regex("""[(\[][^)\]]*[)\]]""").findAll(title).joinToString(" ") { it.value } +
+        " " + title.substringAfter(" - ", "")
+    return lyricsNormalized(extras).split(' ').filter { it in VERSION_WORDS }.toSet()
+}
+
+/** Bracket words that make it a different recording, not a different label. */
+private val VERSION_WORDS = setOf(
+    "live", "remix", "remixed", "mix", "acoustic", "unplugged", "instrumental",
+    "karaoke", "cappella", "acapella", "demo", "edit", "version", "cover",
+    "sped", "slowed", "reverb", "nightcore", "lofi", "orchestral", "extended",
+)
+
+internal fun lyricsArtistsOf(artist: String): Set<String> =
+    artist.split(
+        Regex(
+            """\s*(?:,|&|;|/|\s+and\s+|\s+x\s+|\s+with\s+|\s+feat\.?\s+|\s+ft\.?\s+)\s*""",
+            RegexOption.IGNORE_CASE,
+        ),
+    ).map { lyricsNormalized(it) }.filter { it.isNotEmpty() }.toSet()
+
+/**
+ * The hit that is this recording, or null if none of them is sure to be
+ * (BitChord's LrcRed.best). A miss is recoverable — the next source gets its
+ * turn — and the wrong words scrolling in time with the right song is not, so
+ * every test is a requirement rather than a score:
+ *
+ *  - the title, outside its brackets and any " - " suffix, is the same;
+ *  - the words in those brackets that name a different recording are the same
+ *    on both sides;
+ *  - at least one credited artist is shared;
+ *  - the length is within [LYRICS_DURATION_TOLERANCE_SECONDS], when both are known.
+ *
+ * Of the hits that pass, the closest in length wins.
+ */
+internal fun bestRecordingMatch(
+    hits: List<RecordingHit>,
+    title: String,
+    artist: String,
+    durationMs: Long,
+): RecordingHit? {
+    val wantedTitle = lyricsCoreOf(title)
+    val wantedVersion = lyricsVersionOf(title)
+    val wantedArtists = lyricsArtistsOf(artist)
+    val seconds = durationMs / 1000.0
+
+    fun distance(hit: RecordingHit): Double =
+        if (durationMs > 0 && hit.durationSec != null) kotlin.math.abs(hit.durationSec - seconds) else 0.0
+
+    return hits
+        .filter { hit ->
+            val name = hit.title ?: return@filter false
+            hit.isrc?.let { LYRICS_ISRC.matches(it.trim().uppercase(Locale.ROOT)) } == true &&
+                lyricsCoreOf(name) == wantedTitle &&
+                lyricsVersionOf(name) == wantedVersion &&
+                (wantedArtists.isEmpty() || lyricsArtistsOf(hit.artist.orEmpty()).any { it in wantedArtists }) &&
+                distance(hit) <= LYRICS_DURATION_TOLERANCE_SECONDS
+        }
+        .minByOrNull(::distance)
 }
 
 /** A timed word run: the raw syllable/word with the span of the song it is sung over. */
@@ -351,11 +517,21 @@ internal object KaraokeLrc {
 internal object LrcParser {
     private val TIME_TAG = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
     private val META = Regex("""^\[[a-zA-Z#]+:.*]$""")
+    private val OFFSET_TAG = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
 
     fun parseLrc(raw: String): List<LyricLine> {
+        // The file's own [offset:...] tag, honoured rather than dropped: it is
+        // the master's statement about how its stamps sit on the audio, in
+        // milliseconds. Positive shifts the lyrics earlier (displayed ahead of
+        // the stamp), negative the other way.
+        var offset = 0L
         val timed = mutableListOf<LyricLine>()
         val plain = mutableListOf<LyricLine>()
         raw.lineSequence().forEach { row ->
+            OFFSET_TAG.matchEntire(row.trim())?.let { match ->
+                offset = match.groupValues[1].toLongOrNull() ?: 0L
+                return@forEach
+            }
             val stamps = TIME_TAG.findAll(row).toList()
             val text = row.replace(TIME_TAG, "").trim()
             if (stamps.isNotEmpty()) {
@@ -370,7 +546,7 @@ internal object LrcParser {
                         2 -> fractionRaw.toLong() * 10
                         else -> fractionRaw.take(3).toLong()
                     }
-                    timed += LyricLine(minutes * 60_000 + seconds * 1000 + fraction, text)
+                    timed += LyricLine(minutes * 60_000 + seconds * 1000 + fraction - offset, text)
                 }
             } else if (text.isNotBlank() && !row.trim().matches(META)) {
                 plain += LyricLine(-1L, text)
@@ -448,7 +624,7 @@ internal object ProviderEnvelope {
 
 /** The 17 sources, each implemented against the shapes its host answers with today. */
 internal object LyricsFetchers {
-    private const val AGENT = "AetherTube/0.0.3 (https://github.com/masudur0411/AetherTube)"
+    private const val AGENT = "AetherTube/0.0.4 (https://github.com/masudur0411/AetherTube)"
 
     /**
      * A short-lived client: lyric lookups must fail fast so the chain can move
@@ -468,16 +644,35 @@ internal object LyricsFetchers {
             .build()
     }
 
-    internal class Lookup(val videoId: String, rawTitle: String, rawArtist: String, val durationSec: Long) {
-        val cleanTitle: String = rawTitle
-            .replace(Regex("(?i)\\(official.*?\\)|\\[official.*?\\]|\\(audio\\)|\\[audio\\]|\\(video\\)|\\[video\\]|\\(lyric.*?\\)"), "")
-            .replace(Regex("(?i)ft\\..*|feat\\..*"), "")
-            .trim()
-        val cleanArtist: String = rawArtist.split(",", "·", "&", "feat.", "ft.", " - ").firstOrNull()?.trim() ?: rawArtist.trim()
-        val durationMs: Long = durationSec * 1000
+    private fun enc(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
-        /** The recording lrc.red files are filed under; filled in by BiniLyrics' search. */
+    private fun get(url: String, userAgent: String = AGENT): String? = runCatching {
+        val request = Request.Builder().url(url).header("User-Agent", userAgent).build()
+        client.newCall(request).execute().use { response ->
+            if (response.isSuccessful) response.body?.string() else null
+        }
+    }.getOrNull()
+
+    internal class Lookup(val videoId: String, rawTitle: String, rawArtist: String, val durationSec: Long) {
+        val cleanTitle: String = LyricsQuery.forSearch(rawTitle)
+        val cleanArtist: String = LyricsQuery.forArtist(rawArtist)
+        val durationMs: Long = durationSec * 1000
+        /** YouTube metadata carries no album; the parameter stays wired for a host that wants one. */
+        val album: String? = null
+
+        /** The recording lrc.red files are filed under; filled in by the identify step. */
         var isrc: String? = null
+
+        /** What the identify step matched, so BiniLyrics need not search twice. */
+        var identified: RecordingHit? = null
+    }
+
+    private fun durationDistance(hitSeconds: Int, lookup: Lookup): Long =
+        if (lookup.durationSec > 0 && hitSeconds > 0) kotlin.math.abs(hitSeconds - lookup.durationSec) else 0L
+
+    private fun isInstrumentalNotice(lines: List<LyricLine>): Boolean {
+        val sung = lines.map { it.text.trim() }.filter { it.isNotEmpty() }
+        return sung.isNotEmpty() && sung.all { it.contains(Regex("纯音乐.*欣赏")) }
     }
 
     suspend fun fetch(provider: LyricsProviderName, lookup: Lookup): List<LyricLine>? = when (provider) {
@@ -500,76 +695,122 @@ internal object LyricsFetchers {
         LyricsProviderName.GENIUS -> genius(lookup)
     }
 
-    // ---- helpers ----
+    // ---- the identify step (BitChord's LyricsRepository.identify) ----
 
-    private fun get(url: String, userAgent: String = AGENT): String? = runCatching {
-        val request = Request.Builder().url(url).header("User-Agent", userAgent).build()
-        client.newCall(request).execute().use { response ->
-            if (response.isSuccessful) response.body?.string() else null
-        }
-    }.getOrNull()
+    /** How long the lookup will wait to find out which recording this is. */
+    private const val IDENTIFY_TIMEOUT_MS = 2_500L
 
-    private fun enc(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
+    /** Recordings worked out per video id: bounded, least-recently-used, in memory only. */
+    private val isrcs: MutableMap<String, String> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(100, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean = size > 100
+        },
+    )
 
-    private val ISRC = Regex("""[A-Z]{2}[A-Z0-9]{3}\d{7}""")
-
-    private fun normalized(value: String): String =
-        Normalizer.normalize(value, Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
-            .lowercase(Locale.ROOT)
-            .map { if (it.isLetterOrDigit()) it else ' ' }
-            .joinToString("")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-
-    /** "Song (Live) - 2011 Remaster" → "song". */
-    private fun coreOf(title: String): String =
-        normalized(title.replace(Regex("""[(\[][^)\]]*[)\]]"""), " ").substringBefore(" - "))
-            .ifEmpty { normalized(title) }
-
-    private fun durationDistance(hitSeconds: Int, lookup: Lookup): Long =
-        if (lookup.durationSec > 0 && hitSeconds > 0) kotlin.math.abs(hitSeconds - lookup.durationSec) else 0L
-
-    private fun isInstrumentalNotice(lines: List<LyricLine>): Boolean {
-        val sung = lines.map { it.text.trim() }.filter { it.isNotEmpty() }
-        return sung.isNotEmpty() && sung.all { it.contains(Regex("纯音乐.*欣赏")) }
+    private fun remember(videoId: String, isrc: String?) {
+        val clean = isrc?.trim()?.uppercase(Locale.ROOT)
+        if (clean.isNullOrBlank() || videoId.isEmpty() || !LYRICS_ISRC.matches(clean)) return
+        isrcs[videoId] = clean
     }
-
-    // ---- 1. lrc.red ----
-
-    /** Apple Music TTML filed by ISRC. Skipped when no recording is known yet. */
-    private suspend fun lrcRed(lookup: Lookup): List<LyricLine>? = withContext(Dispatchers.IO) {
-        val isrc = lookup.isrc?.trim()?.uppercase(Locale.ROOT)?.takeIf { ISRC.matches(it) }
-            ?: return@withContext null
-        get("https://lrc.red/s/$isrc.ttml")?.let { TtmlParser.parse(it) }
-            ?.takeIf { it.isNotEmpty() && !isInstrumentalNotice(it) }
-    }
-
-    // ---- 2. BiniLyrics ----
 
     /**
-     * The same Apple catalogue matched on the recording itself, and the source
-     * that hands out the ISRC the other Apple-timing sources use.
+     * The one request made before the race: which recording is this? BiniLyrics
+     * is asked with the cleaned name and the playing duration, and its match
+     * names an ISRC — the one identifier that settles a single apart from its
+     * album cut. Every source that can use one then receives it. Capped short:
+     * not knowing the recording only puts things back where a fuzzy match
+     * would have put them.
      */
-    private suspend fun biniLyrics(lookup: Lookup): List<LyricLine>? = withContext(Dispatchers.IO) {
+    suspend fun identify(lookup: Lookup): RecordingHit? {
+        val known = lookup.isrc?.takeIf { it.isNotBlank() } ?: isrcs[lookup.videoId]
+        if (known != null) {
+            lookup.isrc = known
+            return null
+        }
+        val hit = withTimeoutOrNull(IDENTIFY_TIMEOUT_MS) {
+            runCatching { biniSearch(lookup) }.getOrNull()
+        } ?: return null
+        lookup.identified = hit
+        hit.isrc?.takeIf { it.isNotBlank() }?.let {
+            lookup.isrc = it.trim().uppercase(Locale.ROOT)
+            remember(lookup.videoId, it)
+        }
+        return hit
+    }
+
+    /** BiniLyrics' own search, matched on the recording itself (BitChord's identify). */
+    private suspend fun biniSearch(lookup: Lookup): RecordingHit? {
         val url = buildString {
             append("https://lyrics-api.binimum.org/?track=").append(enc(lookup.cleanTitle))
             append("&artist=").append(enc(lookup.cleanArtist))
             if (lookup.durationSec > 0) append("&duration=").append(lookup.durationSec)
         }
-        val body = get(url) ?: return@withContext null
-        val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull()
-            ?: return@withContext null
-        val hits = (0 until results.length()).mapNotNull { results.optJSONObject(it) }
-            .filter { it.optString("lyricsUrl").isNotBlank() }
-        val wantedTitle = coreOf(lookup.cleanTitle)
-        val best = hits.filter { hit ->
-            coreOf(hit.optString("track_name")) == wantedTitle &&
-                durationDistance(hit.optInt("duration", -1), lookup) <= 3
-        }.minByOrNull { durationDistance(it.optInt("duration", -1), lookup) } ?: return@withContext null
-        lookup.isrc = best.optString("isrc").takeIf { ISRC.matches(it.trim().uppercase(Locale.ROOT)) } ?: lookup.isrc
-        get(best.optString("lyricsUrl"))?.let { TtmlParser.parse(it) }
-            ?.takeIf { it.isNotEmpty() && !isInstrumentalNotice(it) }
+        val body = get(url) ?: return null
+        val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return null
+        val hits = (0 until results.length()).mapNotNull { results.optJSONObject(it) }.map { json ->
+            RecordingHit(
+                title = json.optString("track_name").takeIf { it.isNotEmpty() },
+                artist = json.optString("artist_name").takeIf { it.isNotEmpty() },
+                durationSec = json.optInt("duration", -1).takeIf { it > 0 }?.toDouble(),
+                isrc = json.optString("isrc").takeIf { it.isNotEmpty() },
+                lyricsUrl = json.optString("lyricsUrl").takeIf { it.isNotEmpty() },
+            )
+        }
+        return bestRecordingMatch(hits, lookup.cleanTitle, lookup.cleanArtist, lookup.durationMs)
+    }
+
+    // ---- 1. lrc.red ----
+
+    /**
+     * Apple Music TTML filed by ISRC (BitChord's LrcRed): with a known
+     * recording one request names the file. Without one, lrc.red's own search
+     * is asked with the title and artist, and the hits are matched here rather
+     * than trusted in order — the search is a free-text one and ranks covers
+     * and remixes above the song itself.
+     */
+    private suspend fun lrcRed(lookup: Lookup): List<LyricLine>? = withContext(Dispatchers.IO) {
+        val known = lookup.isrc?.trim()?.uppercase(Locale.ROOT)?.takeIf { LYRICS_ISRC.matches(it) }
+        known?.let { lrcRedDocument("https://lrc.red/s/$it.ttml") }?.let { return@withContext it }
+
+        val hit = lrcRedSearch(lookup) ?: return@withContext null
+        val found = hit.isrc?.trim()?.uppercase(Locale.ROOT)
+            ?.takeIf { LYRICS_ISRC.matches(it) && it != known } ?: return@withContext null
+        lrcRedDocument("https://lrc.red/s/$found.ttml")
+    }
+
+    private suspend fun lrcRedDocument(url: String): List<LyricLine>? =
+        get(url)?.let { TtmlParser.parse(it) }?.takeIf { it.isNotEmpty() && !isInstrumentalNotice(it) }
+
+    private fun lrcRedSearch(lookup: Lookup): RecordingHit? {
+        val body = get("https://lrc.red/search.json?q=${enc("${lookup.cleanTitle} ${lookup.cleanArtist}".trim())}")
+            ?: return null
+        val hits = runCatching { JSONObject(body).optJSONArray("hits") }.getOrNull() ?: return null
+        val candidates = (0 until hits.length()).mapNotNull { hits.optJSONObject(it) }.map { json ->
+            RecordingHit(
+                title = json.optString("title").takeIf { it.isNotEmpty() },
+                artist = json.optString("artist").takeIf { it.isNotEmpty() },
+                durationSec = json.optDouble("duration").takeIf { !it.isNaN() && it > 0 },
+                isrc = json.optString("isrc").takeIf { it.isNotEmpty() },
+            )
+        }
+        return bestRecordingMatch(candidates, lookup.cleanTitle, lookup.cleanArtist, lookup.durationMs)
+    }
+
+    // ---- 2. BiniLyrics ----
+
+    /**
+     * The same Apple catalogue matched on the recording itself. The identify
+     * step already asked this very search for the whole chain; when it ran,
+     * this fetches the document it found rather than searching twice.
+     */
+    private suspend fun biniLyrics(lookup: Lookup): List<LyricLine>? = withContext(Dispatchers.IO) {
+        val hit = lookup.identified ?: biniSearch(lookup) ?: return@withContext null
+        val url = hit.lyricsUrl ?: return@withContext null
+        hit.isrc?.takeIf { it.isNotBlank() }?.let {
+            lookup.isrc = it.trim().uppercase(Locale.ROOT)
+            remember(lookup.videoId, it)
+        }
+        lrcRedDocument(url)
     }
 
     // ---- 3 & 4. BetterLyrics / Portato ----
@@ -604,45 +845,85 @@ internal object LyricsFetchers {
         "https://lyricsplus-seven.vercel.app",
     )
 
+    /**
+     * Syllable-timed lyrics from LyricsPlus, the open backend behind the
+     * YouLy+ extension (BitChord's LyricsPlus). It aggregates Apple Music, QQ
+     * Music and Musixmatch, and its mirrors are volunteer-run — mostly
+     * rate-limited, out of credit or simply gone at any given moment. The
+     * extension's answer, copied here: ask all of them at once and take the
+     * first real answer, then remember the winner so the next track goes
+     * straight to a host that was up a minute ago.
+     */
+    private val lyricsPlusLastGood = AtomicReference<String?>(null)
+
     private suspend fun lyricsPlus(lookup: Lookup): List<LyricLine>? = withContext(Dispatchers.IO) {
-        for (host in LYRICS_PLUS_HOSTS) {
-            val url = buildString {
-                append(host).append("/v2/lyrics/get?title=").append(enc(lookup.cleanTitle))
-                append("&artist=").append(enc(lookup.cleanArtist))
-                if (lookup.durationSec > 0) append("&duration=").append(lookup.durationSec)
-                lookup.isrc?.let { append("&isrc=").append(enc(it)) }
-            }
-            val body = get(url) ?: continue
-            val json = runCatching { JSONObject(body) }.getOrNull() ?: continue
-            val lyrics = json.optJSONArray("lyrics") ?: continue
-            val lines = (0 until lyrics.length()).mapNotNull { i ->
-                val line = lyrics.optJSONObject(i) ?: return@mapNotNull null
-                val start = line.optLong("time", -1L)
-                if (start < 0) return@mapNotNull null
-                val lineDuration = line.optLong("duration", 0L).takeIf { it > 0 }?.let { start + it }
-                val syllabus = line.optJSONArray("syllabus")
-                val words = if (syllabus != null) wordsFromRuns(
-                    (0 until syllabus.length()).mapNotNull { k ->
-                        syllabus.optJSONObject(k)?.let { syllable ->
-                            val text = syllable.optString("text")
-                            if (text.isEmpty()) null
-                            else {
-                                val syllableStart = syllable.optLong("time", start)
-                                TimedRun(syllableStart, syllableStart + syllable.optLong("duration", 0L), text)
-                            }
-                        }
-                    },
-                ) else emptyList()
-                val text = line.optString("text").trim()
-                when {
-                    words.isNotEmpty() -> LyricLine(minOf(start, words.first().startMs), words.joinToString(" ") { it.text }, words, lineDuration)
-                    text.isNotBlank() -> LyricLine(start, text, emptyList(), lineDuration)
-                    else -> null
+        val hosts = lyricsPlusLastGood.get()
+            ?.let { last -> listOf(last) + LYRICS_PLUS_HOSTS.filterNot { it == last } }
+            ?: LYRICS_PLUS_HOSTS
+        val pending = hosts.map { host -> host to async { lyricsPlusFetch(host, lookup) } }.toMutableList()
+        try {
+            // Take the first mirror to answer with something usable rather
+            // than the first to answer at all — a mirror that 404s this track
+            // shouldn't beat one that has it.
+            while (pending.isNotEmpty()) {
+                val (host, lines) = select {
+                    pending.forEach { (host, job) -> job.onAwait { host to it } }
                 }
-            }.filter { it.text.isNotBlank() }
-            if (lines.isNotEmpty() && !isInstrumentalNotice(lines)) return@withContext lines.sortedBy { it.timeMs }
+                pending.removeAll { it.first == host }
+                if (!lines.isNullOrEmpty()) {
+                    lyricsPlusLastGood.set(host)
+                    return@withContext lines.sortedBy { it.timeMs }
+                }
+            }
+            null
+        } finally {
+            pending.forEach { it.second.cancel() }
         }
-        null
+    }
+
+    private suspend fun lyricsPlusFetch(host: String, lookup: Lookup): List<LyricLine>? {
+        // The real duration rides along in seconds — the backend matches
+        // against that length, which is what keeps a different edit of the
+        // song (a longer intro, a radio cut) from answering. The ISRC goes
+        // alongside the name rather than instead of it: this backend
+        // aggregates several catalogues, and the ones with no ISRC index
+        // still need something to match on.
+        val url = buildString {
+            append(host).append("/v2/lyrics/get?title=").append(enc(lookup.cleanTitle))
+            append("&artist=").append(enc(lookup.cleanArtist))
+            if (lookup.durationSec > 0) append("&duration=").append(lookup.durationSec)
+            lookup.album?.let { append("&album=").append(enc(it)) }
+            lookup.isrc?.let { append("&isrc=").append(enc(it)) }
+        }
+        val body = get(url) ?: return null
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val lyrics = json.optJSONArray("lyrics") ?: return null
+        val lines = (0 until lyrics.length()).mapNotNull { i ->
+            val line = lyrics.optJSONObject(i) ?: return@mapNotNull null
+            val start = line.optLong("time", -1L)
+            if (start < 0) return@mapNotNull null
+            val lineDuration = line.optLong("duration", 0L).takeIf { it > 0 }?.let { start + it }
+            val syllabus = line.optJSONArray("syllabus")
+            val words = if (syllabus != null) wordsFromRuns(
+                (0 until syllabus.length()).mapNotNull { k ->
+                    syllabus.optJSONObject(k)?.let { syllable ->
+                        val text = syllable.optString("text")
+                        if (text.isEmpty()) null
+                        else {
+                            val syllableStart = syllable.optLong("time", start)
+                            TimedRun(syllableStart, syllableStart + syllable.optLong("duration", 0L), text)
+                        }
+                    }
+                },
+            ) else emptyList()
+            val text = line.optString("text").trim()
+            when {
+                words.isNotEmpty() -> LyricLine(minOf(start, words.first().startMs), words.joinToString(" ") { it.text }, words, lineDuration)
+                text.isNotBlank() -> LyricLine(start, text, emptyList(), lineDuration)
+                else -> null
+            }
+        }.filter { it.text.isNotBlank() }
+        return lines.takeIf { it.isNotEmpty() && !isInstrumentalNotice(it) }
     }
 
     // ---- 9. SimpMusic ----
@@ -762,30 +1043,30 @@ internal object LyricsFetchers {
 
     // ---- 14. KuGou ----
 
+    /**
+     * Line-synced lyrics from KuGou's public mobile/lyrics endpoints (BitChord's
+     * KuGou): search the song for its audio fingerprint (`hash`), search lyrics
+     * candidates against that hash, then download the winner. Hashes are
+     * restricted to cuts within 8 seconds of the playing track, closest first —
+     * otherwise the first result for a common title is as likely to be a cover
+     * or a remix as the right recording. A keyword search carrying the
+     * duration is the fallback that catches everything the first two miss.
+     */
     private suspend fun kugou(lookup: Lookup): List<LyricLine>? = withContext(Dispatchers.IO) {
         val keyword = buildString {
-            append(lookup.cleanTitle.replace(Regex("[(（].*?[)）]"), "").trim())
+            append(lookup.cleanTitle.replace(Regex("""[(（].*?[)）]"""), "").trim())
             append(" - ")
-            append(lookup.cleanArtist.replace(Regex("[(（].*?[)）]"), "").trim())
+            append(lookup.cleanArtist.replace(Regex("""[(（].*?[)）]"""), "").trim())
         }.ifBlank { "${lookup.cleanTitle} ${lookup.cleanArtist}" }
-        val search = get("https://mobileservice.kugou.com/api/v3/search/song?version=9108&plat=0&pagesize=8&showtype=0&keyword=${enc(keyword)}")
-            ?: return@withContext null
-        val info = runCatching { JSONObject(search).optJSONObject("data")?.optJSONArray("info") }.getOrNull()
-            ?: return@withContext null
-        val song = (0 until info.length()).mapNotNull { info.optJSONObject(it) }
-            .filter { it.optString("hash").isNotBlank() }
-            .filter { lookup.durationSec <= 0 || durationDistance(it.optInt("duration", 0), lookup) <= 10 }
-            .minByOrNull { durationDistance(it.optInt("duration", 0), lookup) } ?: return@withContext null
-        val candidate = get("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&hash=${song.optString("hash")}")
-            ?.let { body -> runCatching { JSONObject(body).optJSONArray("candidates") }.getOrNull() }
-            ?.let { candidates -> (0 until candidates.length()).mapNotNull { candidates.optJSONObject(it) } }
-            ?.filter { it.optString("accesskey").isNotBlank() }
-            ?.filter { lookup.durationSec <= 0 || durationDistance(it.optInt("duration", 0), lookup) <= 15 }
-            ?.minByOrNull { durationDistance(it.optInt("duration", 0), lookup) }
+        val seconds = lookup.durationSec.toInt()
+
+        val candidate = kugouSongHashes(keyword, seconds)
+            ?.firstNotNullOfOrNull { hash -> kugouLyricCandidates(hash, null, -1)?.firstOrNull() }
+            ?: kugouLyricCandidates(null, keyword, seconds)?.firstOrNull()
             ?: return@withContext null
         val download = get(
             "https://lyrics.kugou.com/download?fmt=lrc&charset=utf8&client=pc&ver=1" +
-                "&id=${candidate.optString("id")}&accesskey=${candidate.optString("accesskey")}",
+                "&id=${enc(candidate.first)}&accesskey=${enc(candidate.second)}",
         ) ?: return@withContext null
         val content = runCatching { JSONObject(download).optString("content") }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: return@withContext null
@@ -793,6 +1074,37 @@ internal object LyricsFetchers {
             .getOrNull() ?: return@withContext null
         LrcParser.parseLrc(stripKuGouCredits(lrc))
             .takeIf { it.any { line -> line.timeMs >= 0 } && !isInstrumentalNotice(it) }
+    }
+
+    private fun kugouSongHashes(keyword: String, seconds: Int): List<String>? {
+        val body = get(
+            "https://mobileservice.kugou.com/api/v3/search/song?version=9108&plat=0" +
+                "&pagesize=8&showtype=0&keyword=${enc(keyword)}",
+        ) ?: return null
+        val info = runCatching { JSONObject(body).optJSONObject("data")?.optJSONArray("info") }.getOrNull()
+            ?: return null
+        return (0 until info.length()).mapNotNull { info.optJSONObject(it) }
+            .filter { it.optString("hash").isNotBlank() }
+            .filter { seconds <= 0 || kotlin.math.abs(it.optInt("duration", -1) - seconds) <= 8 }
+            .sortedBy { kotlin.math.abs(it.optInt("duration", 0) - seconds) }
+            .map { it.optString("hash") }
+    }
+
+    private fun kugouLyricCandidates(hash: String?, keyword: String?, seconds: Int): List<Pair<String, String>>? {
+        val builder = StringBuilder("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc")
+        when {
+            hash != null -> builder.append("&hash=").append(enc(hash))
+            keyword != null -> {
+                builder.append("&keyword=").append(enc(keyword))
+                if (seconds > 0) builder.append("&duration=").append(seconds * 1000)
+            }
+            else -> return null
+        }
+        val body = get(builder.toString()) ?: return null
+        val candidates = runCatching { JSONObject(body).optJSONArray("candidates") }.getOrNull() ?: return null
+        return (0 until candidates.length()).mapNotNull { candidates.optJSONObject(it) }
+            .filter { it.optString("accesskey").isNotBlank() && it.optString("id").isNotBlank() }
+            .map { it.optString("id") to it.optString("accesskey") }
     }
 
     /** KuGou files open and close with uncredited label lines carrying a real timestamp; cut them. */
@@ -811,7 +1123,14 @@ internal object LyricsFetchers {
     // ---- 15. LRCLIB ----
 
     private suspend fun lrclib(lookup: Lookup): List<LyricLine>? = withContext(Dispatchers.IO) {
-        val exact = "https://lrclib.net/api/get?track_name=${enc(lookup.cleanTitle)}&artist_name=${enc(lookup.cleanArtist)}"
+        // The exact get is keyed on artist + title + duration, so the playing
+        // track's real length rides along; the fuzzy search behind it prefers
+        // whichever hit is closest in length, same song, different edit.
+        val exact = buildString {
+            append("https://lrclib.net/api/get?track_name=").append(enc(lookup.cleanTitle))
+            append("&artist_name=").append(enc(lookup.cleanArtist))
+            if (lookup.durationSec > 0) append("&duration=").append(lookup.durationSec)
+        }
         get(exact)?.let { body ->
             val json = runCatching { JSONObject(body) }.getOrNull()
             json?.optString("syncedLyrics")?.takeIf { it.isNotBlank() }
@@ -868,26 +1187,135 @@ internal object LyricsFetchers {
 
     // ---- 17. Genius ----
 
+    /**
+     * Web scraper for Genius.com (BitChord's Genius): the last resort when no
+     * timed source has the track. The multi-search is asked with several
+     * cleaned shapes of the name, and the best candidate is matched by score
+     * rather than trusted in order — translations, tracklists and album-art
+     * pages are penalised, exact title and artist matches win. The lyric
+     * containers are then stripped of markup, section headers kept.
+     */
     private suspend fun genius(lookup: Lookup): List<LyricLine>? = withContext(Dispatchers.IO) {
-        val query = enc("${lookup.cleanArtist} ${lookup.cleanTitle}".trim())
-        val body = get("https://genius.com/api/search/multi?q=$query") ?: return@withContext null
-        val sections = runCatching {
-            JSONObject(body).optJSONObject("response")?.optJSONArray("sections")
-        }.getOrNull() ?: return@withContext null
-        val hits = (0 until sections.length()).mapNotNull { sections.optJSONObject(it) }
-            .flatMap { section -> section.optJSONArray("hits")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) } } ?: emptyList() }
-            .mapNotNull { it.optJSONObject("result") }
-        val wantedTitle = coreOf(lookup.cleanTitle)
-        val wantedArtist = normalized(lookup.cleanArtist)
-        val page = hits
-            .filter { it.optString("url").isNotBlank() }
-            .filter { coreOf(it.optString("title").ifBlank { it.optString("full_title") }) == wantedTitle }
-            .firstOrNull { normalized(it.optString("artist_names")).contains(wantedArtist) || wantedArtist.isBlank() }
-            ?: return@withContext null
-        val html = get("https://genius.com${page.optString("url").takeIf { it.startsWith("/") } ?: ""}") ?: return@withContext null
-        val text = extractGeniusText(html) ?: return@withContext null
-        LrcParser.plain(text).takeIf { it.isNotEmpty() }
+        runCatching { geniusScrape(lookup) }.getOrNull()
     }
+
+    private fun geniusScrape(lookup: Lookup): List<LyricLine>? {
+        val cleanTitle = geniusClean(lookup.cleanTitle)
+        val cleanArtist = geniusClean(lookup.cleanArtist)
+
+        // If the title is in "Artist - Title" format, extract both parts.
+        val titleParts = if (cleanTitle.contains(GENIUS_TITLE_SEPARATOR)) {
+            cleanTitle.split(GENIUS_TITLE_SEPARATOR, limit = 2)
+        } else null
+        val extractedTitle = when {
+            titleParts != null && titleParts[0].trim().equals(cleanArtist, ignoreCase = true) -> titleParts[1].trim()
+            titleParts != null && titleParts[1].trim().equals(cleanArtist, ignoreCase = true) -> titleParts[0].trim()
+            titleParts != null && titleParts[0].isNotBlank() && titleParts[1].isNotBlank() -> titleParts[1].trim()
+            else -> cleanTitle
+        }
+        val extractedArtist = when {
+            titleParts != null && titleParts[0].trim().equals(cleanArtist, ignoreCase = true) -> cleanArtist
+            titleParts != null && titleParts[1].trim().equals(cleanArtist, ignoreCase = true) -> cleanArtist
+            titleParts != null && cleanArtist.isBlank() -> titleParts[0].trim()
+            else -> cleanArtist
+        }
+        val titleWithoutBrackets = extractedTitle
+            .replace(GENIUS_BRACKETED, " ")
+            .replace(GENIUS_NON_ALPHANUMERIC, " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        val attempts = mutableListOf<Triple<String, String, String>>()
+        if (extractedArtist.isNotBlank() && extractedTitle.isNotBlank()) {
+            attempts += Triple("${extractedArtist} ${extractedTitle}".trim(), extractedTitle, extractedArtist)
+        }
+        if (extractedArtist.isNotBlank() && titleWithoutBrackets.isNotBlank() && titleWithoutBrackets != extractedTitle) {
+            attempts += Triple("${extractedArtist} ${titleWithoutBrackets}".trim(), titleWithoutBrackets, extractedArtist)
+        }
+        if (cleanTitle != extractedTitle) {
+            attempts += Triple("${cleanArtist} ${cleanTitle}".trim(), cleanTitle, cleanArtist)
+            attempts += Triple(cleanTitle, extractedTitle, extractedArtist)
+        }
+        if (titleWithoutBrackets.isNotBlank()) {
+            attempts += Triple(titleWithoutBrackets, titleWithoutBrackets, extractedArtist)
+        } else if (extractedTitle.isNotBlank()) {
+            attempts += Triple(extractedTitle, extractedTitle, extractedArtist)
+        }
+
+        val songUrl = attempts.distinctBy { it.first }
+            .firstNotNullOfOrNull { (query, title, artist) -> geniusSongUrl(query, title, artist) }
+            ?: return null
+        val html = get(songUrl) ?: return null
+        val text = extractGeniusText(html) ?: return null
+        return LrcParser.plain(text).takeIf { it.isNotEmpty() }
+    }
+
+    private fun geniusSongUrl(query: String, targetTitle: String, targetArtist: String): String? {
+        val body = get("https://genius.com/api/search/multi?q=${enc(query)}") ?: return null
+        return runCatching {
+            val root = JSONObject(body)
+            val sections = root.optJSONObject("response")?.optJSONArray("sections") ?: return null
+            for (i in 0 until sections.length()) {
+                val section = sections.optJSONObject(i) ?: continue
+                if (section.optString("type") != "song") continue
+                val hits = section.optJSONArray("hits") ?: continue
+                val candidates = (0 until hits.length()).mapNotNull { hits.optJSONObject(it)?.optJSONObject("result") }
+                val best = geniusBestMatch(candidates, targetTitle, targetArtist) ?: continue
+                return best.optString("url").takeIf { it.isNotBlank() }
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun geniusBestMatch(candidates: List<JSONObject>, targetTitle: String, targetArtist: String): JSONObject? {
+        if (candidates.isEmpty()) return null
+        val normTitle = targetTitle.lowercase(Locale.ROOT)
+        val normArtist = targetArtist.lowercase(Locale.ROOT)
+        var best: JSONObject? = null
+        var bestScore = 0
+        for (item in candidates) {
+            val title = item.optString("title").lowercase(Locale.ROOT)
+            val artist = item.optString("artist_names").lowercase(Locale.ROOT)
+            var score = 0
+            val titleMatches = normTitle.isNotBlank() &&
+                (title == normTitle || title.contains(normTitle) || normTitle.contains(title))
+            val artistMatches = normArtist.isNotBlank() &&
+                (artist == normArtist || artist.contains(normArtist) || normArtist.contains(artist))
+            if (!titleMatches && !artistMatches) continue
+            if (title == normTitle) score += 50 else if (titleMatches) score += 25
+            if (artistMatches) score += if (artist == normArtist) 40 else 20
+            // Penalize translations / instrumentals / reviews unless specifically requested.
+            val path = item.optString("path")
+            if (path.contains("translation", ignoreCase = true) && !normTitle.contains("translation")) score -= 30
+            if (path.contains("türkçe", ignoreCase = true) || path.contains("polskie-tlumaczenie", ignoreCase = true)) score -= 40
+            if (path.contains("tracklist", ignoreCase = true) || path.contains("album-art", ignoreCase = true)) score -= 50
+            if (score > bestScore) {
+                bestScore = score
+                best = item
+            }
+        }
+        return best
+    }
+
+    private fun geniusClean(text: String): String = text
+        .replace(GENIUS_DECORATIVE, " ")
+        .replace(GENIUS_NOISE, " ")
+        .replace(GENIUS_PRODUCER_TAGS, " ")
+        .substringBefore(" | ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .ifBlank { text.trim() }
+
+    private val GENIUS_TITLE_SEPARATOR = Regex("""\s*[-–—:]\s*""")
+    private val GENIUS_DECORATIVE = Regex("""[♪♫★☆【】《》「」~_]""")
+    private val GENIUS_PRODUCER_TAGS = Regex("""(?i)\b(?:prod(?:uced)?\.?(?:\s+by)?)\s+.*$""")
+    private val GENIUS_NOISE = Regex(
+        """\s*[(\[]\s*(?:from|feat\.?|ft\.?|featuring|with|prod\.?|produced by|official|lyrical|video|audio|remix|music video|visualizer|mv|hd|4k|hq|full song)[^)\]]*[)\]]|""" +
+            """\s*\b(?:official\s+(?:music\s+)?(?:video|audio)|lyrical(?:\s+video)?|full\s+song|4k\s+video|hd\s+video|music\s+video)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val GENIUS_BRACKETED = Regex("""\s*[(\[].*?[)\]]""")
+    private val GENIUS_NON_ALPHANUMERIC = Regex("""[^\p{L}\p{N}\s]""")
 
     /** Genius lyric containers, stripped of markup; a last-resort plain-text source. */
     private fun extractGeniusText(html: String): String? {
@@ -912,7 +1340,7 @@ internal object LyricsFetchers {
         val end = Regex("(?i)\\bembed\\b").find(cleaned.substring(start))?.range?.first?.let { start + it } ?: cleaned.length
         val body = cleaned.substring(start + "Lyrics".length, end)
         val lines = body.lineSequence()
-            .map { it.replace(Regex("\\s+"), " ").trim() }
+            .map { it.replace(Regex("""\s+"""), " ").trim() }
             .filter { it.isNotEmpty() }
             .filterNot { it.equals("You might also like", true) }
             .toList()
@@ -946,23 +1374,82 @@ class LyricsSession internal constructor(
 
     private fun stateOf(provider: LyricsProviderName): State = states[provider] ?: State.NOT_TRIED
 
-    /** Automatic: the chain in priority order, stopping at the first word-synced win. */
+    /**
+     * Automatic: BitChord's race. Every source is asked at once, but their
+     * answers are taken in priority order — a lower-priority source finishing
+     * first never preempts one still pending ahead of it, and a track with no
+     * lyrics anywhere costs one wait, not one round trip per source.
+     *
+     * The pick: the first word-synced result wins outright; failing that, a
+     * line-synced one is kept only as the fallback while the rest are still
+     * awaited, and plain text comes last. Genius is skipped entirely once any
+     * timed result exists, and being a web scraper it only starts when the
+     * pick actually reaches it. Race losers are cancelled, and their picker
+     * state returns to not fetched.
+     */
     suspend fun fetchAuto() {
         if (loading) return
         if (current != null) return
         loading = true
         try {
-            for (provider in LyricsProviderName.entries) {
-                if (stateOf(provider) == State.NOT_FOUND) continue
-                states[provider] = State.LOADING
-                val lines = runCatching { LyricsFetchers.fetch(provider, lookup) }.getOrNull()
-                if (lines != null && lines.any { it.text.isNotBlank() }) {
-                    states[provider] = State.FOUND
-                    current = LyricsDoc(lines, provider.label)
-                    currentProvider = provider
-                    if (provider.wordSynced) break
-                } else {
-                    states[provider] = State.NOT_FOUND
+            val lookup = this.lookup
+            coroutineScope {
+                // The identify step, before anybody is asked for words: which
+                // recording is this? What it finds rides along to every
+                // source that can use it.
+                runCatching { LyricsFetchers.identify(lookup) }.getOrNull()
+
+                val jobs = LyricsProviderName.entries.map { provider ->
+                    provider to async(
+                        Dispatchers.IO,
+                        start = if (provider == LyricsProviderName.GENIUS) CoroutineStart.LAZY else CoroutineStart.DEFAULT,
+                    ) {
+                        states[provider] = State.LOADING
+                        try {
+                            val lines = runCatching { LyricsFetchers.fetch(provider, lookup) }.getOrNull()
+                            if (lines != null && lines.any { it.text.isNotBlank() }) {
+                                states[provider] = State.FOUND
+                                lines
+                            } else {
+                                states[provider] = State.NOT_FOUND
+                                null
+                            }
+                        } catch (cancelled: CancellationException) {
+                            // A race loser is not a miss; turn it back into not fetched.
+                            states.remove(provider)
+                            throw cancelled
+                        } catch (_: Exception) {
+                            states[provider] = State.NOT_FOUND
+                            null
+                        }
+                    }
+                }
+                try {
+                    var lineSynced: Pair<LyricsProviderName, List<LyricLine>>? = null
+                    var plain: Pair<LyricsProviderName, List<LyricLine>>? = null
+                    for ((provider, job) in jobs) {
+                        // A timed result already in hand: Genius is never asked.
+                        if ((lineSynced ?: plain) != null && provider == LyricsProviderName.GENIUS) continue
+                        val lines = runCatching { job.await() }.getOrNull() ?: continue
+                        if (lines.any { it.isWordSynced }) {
+                            current = LyricsDoc(lines, provider.label)
+                            currentProvider = provider
+                            return@coroutineScope
+                        }
+                        if (lines.any { it.timeMs > 0 }) {
+                            if (lineSynced == null) lineSynced = provider to lines
+                        } else if (plain == null) {
+                            plain = provider to lines
+                        }
+                    }
+                    (lineSynced ?: plain)?.let { (provider, lines) ->
+                        current = LyricsDoc(lines, provider.label)
+                        currentProvider = provider
+                    }
+                } finally {
+                    // Whoever lost the race is no longer worth waiting on, and
+                    // coroutineScope will not return while they are still running.
+                    jobs.forEach { it.second.cancel() }
                 }
             }
         } finally {

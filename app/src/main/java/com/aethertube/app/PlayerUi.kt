@@ -80,7 +80,9 @@ import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.outlined.WatchLater
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -1679,6 +1681,8 @@ private fun MusicLyricsPanel(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            LyricsOffsetRow()
+            Spacer(Modifier.height(4.dp))
 
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
@@ -1699,7 +1703,13 @@ private fun MusicLyricsPanel(
                             }
                         doc.synced -> SyncedLyrics(
                             lyrics = doc,
-                            positionMs = positionMs,
+                            // The persisted offset shifts every provider's
+                            // timings at render time, word and line alike.
+                            // Positive delays the lyrics, so a song whose
+                            // video edit runs ahead of the lyrics master gets
+                            // a positive value. Seeking still targets the
+                            // source's own stamp.
+                            positionMs = positionMs - LyricsPrefs.offsetMs,
                             durationMs = durationMs,
                             karaoke = LyricsPrefs.karaoke,
                             englishScript = englishScript,
@@ -1730,6 +1740,70 @@ private fun MusicLyricsPanel(
 }
 
 /** Every lyric source, one row each: its state for this song, tappable to fetch from it alone. */
+/**
+ * The lyrics offset control (BitChord's AppSettings.lyricsOffsetMs): minus and
+ * plus in 0.1s steps across the whole -5s..+5s range, tap the value to reset.
+ * Positive delays the lyrics — the cure when one song's video edit still
+ * differs from the lyrics master.
+ */
+@Composable
+private fun LyricsOffsetRow() {
+    val c = MaterialTheme.colorScheme
+    val offset = LyricsPrefs.offsetMs
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "SYNC",
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp,
+            color = c.onSurfaceVariant.copy(alpha = 0.65f),
+        )
+        Spacer(Modifier.weight(1f))
+        OffsetStepperButton(Icons.Rounded.Remove, "Lyrics 0.1s earlier") {
+            LyricsPrefs.updateOffset(offset - 100)
+        }
+        Text(
+            String.format("%+.1fs", offset / 1000f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (offset == 0) c.onSurfaceVariant else c.primary,
+            modifier = Modifier
+                .padding(horizontal = 8.dp)
+                .pressable(onClick = { if (offset != 0) LyricsPrefs.updateOffset(0) }),
+        )
+        OffsetStepperButton(Icons.Rounded.Add, "Lyrics 0.1s later") {
+            LyricsPrefs.updateOffset(offset + 100)
+        }
+    }
+}
+
+@Composable
+private fun OffsetStepperButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(c.onSurface.copy(alpha = 0.06f))
+            .pressable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = description,
+            tint = c.onSurfaceVariant,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
 @Composable
 private fun BoxScope.ProviderPickerSheet(session: LyricsSession, onDismiss: () -> Unit) {
     val c = MaterialTheme.colorScheme
