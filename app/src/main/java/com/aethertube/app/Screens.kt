@@ -151,7 +151,7 @@ fun HomeFilterChips(
                     .background(
                         when {
                             isSelected -> if (isDark || isAmoled) Color.White else Color.Black
-                            else -> Mix.Chip
+                            else -> if (isDark || isAmoled) Mix.Chip else Color(0xFFF0F0F0)
                         }
                     )
                     .pressable(pressedScale = 0.94f) { onSelect(filter) }
@@ -187,6 +187,7 @@ fun HomeScreen(
     val signedIn = Account.signedIn
     var activeFilter by remember { mutableStateOf(HomeFilter.All) }
     LaunchedEffect(signedIn) {
+        lib.trending.ensureLoaded()
         if (lib.home.videos.isEmpty()) lib.home.ensureLoaded()
         if (signedIn && lib.channels.isEmpty()) lib.loadChannels()
     }
@@ -269,8 +270,13 @@ fun HomeScreen(
                             }
                         }
                         item(key = "mix_top10") {
-                            val top10 = lib.home.videos
-                                .filter { !it.isLive && !it.isShort && it.views > 0 && it.id != hero?.id }
+                            val heroId = hero?.id
+                            val fromTrending = lib.trending.videos
+                                .filter { !it.isLive && !it.isShort && it.id != heroId }
+                                .distinctBy { it.id }
+                                .take(10)
+                            val top10 = if (fromTrending.size >= 3) fromTrending else lib.home.videos
+                                .filter { !it.isLive && !it.isShort && it.views > 0 && it.id != heroId }
                                 .sortedByDescending { it.views }
                                 .take(10)
                             if (top10.size >= 3) MixTop10Row(top10, onOpen)
@@ -314,7 +320,7 @@ fun SubFilterChips(
                     .background(
                         when {
                             isSelected -> if (isDark || isAmoled) Color.White else Color.Black
-                            else -> Mix.Chip
+                            else -> if (isDark || isAmoled) Mix.Chip else Color(0xFFF0F0F0)
                         }
                     )
                     .pressable(pressedScale = 0.94f) { onSelect(filter) }

@@ -828,6 +828,7 @@ fun AetherTubeApp() {
                         shortsEntry = video
                     },
                     onMessage = { player.actionMessage = it },
+                    onSignIn = { signingIn = true },
                     onOpenPlaylist = { ref -> openPlaylist = ref },
                     onListen = { video ->
                         AudioOnly.set(true)

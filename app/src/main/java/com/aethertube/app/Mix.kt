@@ -62,6 +62,19 @@ object Mix {
     val Text2 = Color(0xFFA3A3AB)
 }
 
+/** Chip colours that stay readable in BOTH themes: no dark blocks on white. */
+fun mixChipBg(selected: Boolean, dark: Boolean): Color = when {
+    selected -> if (dark) Color.White else Color.Black
+    dark -> Mix.Chip
+    else -> Color(0xFFF0F0F0)
+}
+
+fun mixChipFg(selected: Boolean, dark: Boolean): Color = when {
+    selected -> if (dark) Color.Black else Color.White
+    dark -> Color.White
+    else -> Color(0xFF0F0F0F)
+}
+
 @Composable
 fun MixSectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(

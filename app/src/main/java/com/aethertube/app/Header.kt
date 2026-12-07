@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CollapsingHeaderLayout(
     resetKey: Any? = null,
+    pinnedPx: Int = 0,
     header: @Composable () -> Unit,
     content: @Composable (top: Dp) -> Unit,
 ) {
@@ -65,23 +66,32 @@ fun CollapsingHeaderLayout(
 
     LaunchedEffect(resetKey) { if (reduced) offset.snapTo(0f) else offset.animateTo(0f, settleSpec) }
 
-    val connection = remember(reduced) {
+    val connection = remember(reduced, pinnedPx) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 val h = headerPx.toFloat()
-                if (h <= 0f || consumed.y == 0f) return Offset.Zero
-
-
-                val target = (offset.value + consumed.y).coerceIn(-h, 0f)
+                if (h <= 0f) return Offset.Zero
+                val maxUp = (h - pinnedPx).coerceAtLeast(0f)
+                if (consumed.y == 0f) {
+                    // Inner list is already at its top: bring the header back
+                    // instead of leaving it stuck collapsed.
+                    if (available.y > 0f && offset.value < 0f) {
+                        val target = (offset.value + available.y).coerceIn(-maxUp, 0f)
+                        scope.launch { offset.snapTo(target) }
+                    }
+                    return Offset.Zero
+                }
+                val target = (offset.value + consumed.y).coerceIn(-maxUp, 0f)
                 scope.launch { offset.snapTo(target) }
                 return Offset.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 val h = headerPx.toFloat()
+                val maxUp = (h - pinnedPx).coerceAtLeast(0f)
                 val v = offset.value
-                if (h > 0f && v < 0f && v > -h) {
-                    val target = if (v < -h / 2f) -h else 0f
+                if (maxUp > 0f && v < 0f && v > -maxUp) {
+                    val target = if (v < -maxUp / 2f) -maxUp else 0f
                     if (reduced) offset.snapTo(target) else offset.animateTo(target, settleSpec)
                 }
                 return Velocity.Zero
@@ -103,7 +113,7 @@ fun CollapsingHeaderLayout(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .height((statusTop + 72.dp) / 2)
-                .graphicsLayer { alpha = if (headerPx > 0) (-offset.value / headerPx).coerceIn(0f, 1f) else 0f }
+                .graphicsLayer { val maxUp = (headerPx - pinnedPx).coerceAtLeast(1); alpha = if (maxUp > 0) (-offset.value / maxUp).coerceIn(0f, 1f) else 0f }
                 .drawBehind { drawRect(vignette) },
         )
         Box(
@@ -113,7 +123,7 @@ fun CollapsingHeaderLayout(
                 .graphicsLayer {
                     translationY = offset.value
 
-                    alpha = if (headerPx > 0) 1f - 0.5f * (-offset.value / headerPx).coerceIn(0f, 1f) else 1f
+                    alpha = if (headerPx - pinnedPx > 0) 1f - 0.5f * ((-offset.value / (headerPx - pinnedPx)).coerceIn(0f, 1f)) else 1f
                 }
                 .background(c.surface),
         ) {

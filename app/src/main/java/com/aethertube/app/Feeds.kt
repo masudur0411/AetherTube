@@ -179,6 +179,7 @@ class LibraryData(scope: CoroutineScope) {
         else FeedPage(emptyList(), null)
     }
     val history = FeedState(scope) { InnerTube.history(it) }
+    val trending = FeedState(scope) { YouTube.trending(it) }
     var channels by mutableStateOf<List<ChannelRef>>(emptyList())
         private set
     var playlists by mutableStateOf<List<PlaylistRef>>(emptyList())
@@ -202,7 +203,7 @@ class LibraryData(scope: CoroutineScope) {
     }
 
     fun reset() {
-        home.reset(); subscriptions.reset(); history.reset()
+        home.reset(); subscriptions.reset(); history.reset(); trending.reset()
         channels = emptyList(); playlists = emptyList()
     }
 }

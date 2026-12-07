@@ -369,9 +369,10 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
         }
     }
 
-    fun toggleSubscribe(onError: (String) -> Unit) {
+    fun toggleSubscribe(onError: (String) -> Unit, onSignInNeeded: () -> Unit = {}) {
         val id = details?.id ?: return
-        val before = subscribed ?: return
+        if (!Account.signedIn) { onSignInNeeded(); return }
+        val before = subscribed ?: false
         subscribed = !before
         scope.launch {
             runCatching { InnerTube.setSubscribed(id, !before) }
@@ -388,6 +389,7 @@ fun ChannelScreen(
     onOpen: (VideoItem) -> Unit,
     onOpenShort: (VideoItem) -> Unit,
     onMessage: (String) -> Unit,
+    onSignIn: () -> Unit = {},
     onOpenPlaylist: (PlaylistRef) -> Unit = {},
     onListen: (VideoItem) -> Unit = {},
     playerHasVideo: Boolean = false,
@@ -488,14 +490,12 @@ fun ChannelScreen(
                         )
                     }
                     item(key = "subbar") {
-                        state.subscribed?.let { sub ->
-                            ChannelSubscribeBar(
-                                channelId = d.id,
-                                subscribed = sub,
-                                onSubscribe = { state.toggleSubscribe(onMessage) },
-                                modifier = Modifier.then(contentMod),
-                            )
-                        }
+                        ChannelSubscribeBar(
+                            channelId = d.id,
+                            subscribed = state.subscribed ?: false,
+                            onSubscribe = { state.toggleSubscribe(onMessage, onSignIn) },
+                            modifier = Modifier.then(contentMod),
+                        )
                     }
                     item(key = "tabs") {
                         ChannelTabStrip(
@@ -708,10 +708,8 @@ fun ChannelScreen(
                             fontSize = 17.sp,
                             maxLines = 1,
                         )
-                        state.subscribed?.let { sub ->
-                            Spacer(Modifier.width(10.dp))
-                            CompactSubscribePill(sub) { state.toggleSubscribe(onMessage) }
-                        }
+                        Spacer(Modifier.width(10.dp))
+                        CompactSubscribePill(state.subscribed ?: false) { state.toggleSubscribe(onMessage, onSignIn) }
                     }
                 }
                 }
