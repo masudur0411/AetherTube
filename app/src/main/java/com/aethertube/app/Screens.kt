@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.WatchLater
@@ -729,6 +731,7 @@ fun LibraryScreen(
             // On-device plays merge in front (instant, always current).
             val mergedHistory = (WatchHistory.videos + lib.history.videos).distinctBy { it.id }
                 .filter { v -> !PrivacyPrefs.hideHistory && (historyQuery.isBlank() || v.title.contains(historyQuery, ignoreCase = true) || v.channel.contains(historyQuery, ignoreCase = true)) }
+            item(key = "profile_card") { LibraryProfileCard(onAccount) }
             if (!PrivacyPrefs.hideHistory) item(key = "historyTitle") {
                 MixSectionTitle(I18n.t("history", "History"))
             }
@@ -835,8 +838,104 @@ fun LibraryScreen(
                 }
             }
 
+            item(key = "offlineTitle") { MixSectionTitle("Offline") }
+            item(key = "offlineRows") {
+                Column {
+                    OfflineRow(Icons.Rounded.Download, Color(0xFF4CC9F0), "Downloads", Downloads.musicDownloads.size) {
+                        onOpenPlaylist(PlaylistRef("DL", "Downloads", null, null))
+                    }
+                    OfflineRow(Icons.Rounded.WatchLater, Color(0xFFFFC24B), "Watch later", null) {
+                        onOpenPlaylist(PlaylistRef("WL", "Watch later", null, null))
+                    }
+                    OfflineRow(Icons.Rounded.ThumbUp, Mix.Accent, "Liked videos", null) {
+                        onOpenPlaylist(PlaylistRef("LL", "Liked videos", null, null))
+                    }
+                }
+            }
+
         }
         }
+    }
+}
+
+@Composable
+private fun LibraryProfileCard(onOpenAccount: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val profile = Account.profile
+    val initial = profile?.name?.trim()?.take(1)?.uppercase().orEmpty().ifEmpty { "A" }
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .fillMaxWidth()
+            .pressable(onClick = onOpenAccount)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isDarkTheme()) Mix.Card else c.surfaceContainerLow)
+            .padding(horizontal = 13.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)).background(Mix.Accent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(initial, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                profile?.name ?: "Your account",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = c.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            profile?.handle?.let {
+                Text(it, color = c.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = c.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun OfflineRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    label: String,
+    count: Int?,
+    onClick: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .pressable(onClick = onClick)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isDarkTheme()) Mix.Card else c.surfaceContainerLow)
+            .padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(tint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = c.onSurface, modifier = Modifier.weight(1f))
+        count?.let {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isDarkTheme()) Mix.CardHigh else c.surfaceContainerHighest)
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
+            ) {
+                Text("$it", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = c.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Icon(Icons.Rounded.ChevronRight, null, tint = c.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
     }
 }
 
@@ -909,10 +1008,11 @@ private fun HistorySearchField(query: String, onQuery: (String) -> Unit) {
 @Composable
 private fun HistoryCard(video: VideoItem, onClick: () -> Unit) {
     val menu = LocalVideoMenu.current
-    Column(Modifier.width(168.dp).prefetchOnPress(video.id).pressable(pressedScale = 0.97f, onLongClick = { menu(video) }, onClick = onClick)) {
-        Box {
-            Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(16f / 9f), radius = 12)
+    Column(Modifier.width(248.dp).prefetchOnPress(video.id).pressable(pressedScale = 0.97f, onLongClick = { menu(video) }, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+            Thumbnail(video.thumbnail, Modifier.fillMaxSize(), radius = 0, videoId = video.id)
             DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true)
+            ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(7.dp))
         Text(video.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -922,33 +1022,68 @@ private fun HistoryCard(video: VideoItem, onClick: () -> Unit) {
 @Composable
 private fun PlaylistTile(playlist: PlaylistRef, modifier: Modifier, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(26.dp)
     val (icon, tone) = when (playlist.id) {
-        "WL" -> Icons.Rounded.WatchLater to c.primaryContainer
-        "MDL" -> Icons.Rounded.MusicNote to c.tertiaryContainer
-        "LL" -> Icons.Rounded.ThumbUp to c.secondaryContainer
-        "DL" -> Icons.Rounded.Download to c.secondaryContainer
-        else -> Icons.AutoMirrored.Rounded.PlaylistPlay to c.secondaryContainer
+        "WL" -> Icons.Rounded.WatchLater to Color(0xFFFFC24B)
+        "MDL" -> Icons.Rounded.MusicNote to Mix.Accent
+        "LL" -> Icons.Rounded.ThumbUp to Mix.Accent
+        "DL" -> Icons.Rounded.Download to Color(0xFF4CC9F0)
+        else -> Icons.AutoMirrored.Rounded.PlaylistPlay to Color(0xFF4CC9F0)
     }
     Column(
         modifier = modifier
-            .height(132.dp)
             .pressable(pressedScale = 0.97f, onClick = onClick)
-            .clip(shape)
-            .background(c.surfaceContainerLow)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isDarkTheme()) Mix.Card else c.surfaceContainerLow),
     ) {
-        if (playlist.thumbnail != null) {
-            Thumbnail(playlist.thumbnail, Modifier.size(width = 72.dp, height = 44.dp), radius = 12)
-        } else {
-            Box(Modifier.size(52.dp).clip(CookieShape).background(tone), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = contentColorFor(tone))
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            if (playlist.thumbnail != null) {
+                Thumbnail(playlist.thumbnail, Modifier.fillMaxSize(), radius = 0)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f)),
+                        ),
+                )
+                playlist.subtitle?.let {
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            it,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
+                Box(Modifier.fillMaxSize().background(Mix.CardHigh), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(tone.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(icon, null, tint = tone, modifier = Modifier.size(22.dp))
+                    }
+                }
             }
         }
-        Column {
-            Text(playlist.title, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            playlist.subtitle?.let { Text(it, color = c.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+        Column(Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
+            Text(
+                playlist.title,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = c.onSurface,
+            )
         }
     }
 }

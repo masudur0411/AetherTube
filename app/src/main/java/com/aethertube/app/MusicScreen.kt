@@ -368,6 +368,20 @@ fun MusicScreen(
                             verticalArrangement = Arrangement.spacedBy(24.dp),
                         ) {
 
+                            item(key = "music_hero") {
+                                val heroTrack = remember(state.shelves) {
+                                    state.shelves.asSequence()
+                                        .flatMap { it.items.asSequence() }
+                                        .firstNotNullOfOrNull { it.toVideoItem() }
+                                }
+                                if (heroTrack != null) {
+                                    MixFeaturedHero(
+                                        heroTrack,
+                                        onOpen = { onOpenQueue(listOf(heroTrack), 0) },
+                                    )
+                                }
+                            }
+
                             if (state.recentPlays.isNotEmpty()) {
                                 item(key = "section_recent_plays") {
                                     MusicSectionHeader(
@@ -375,16 +389,21 @@ fun MusicScreen(
                                         subtitle = if (signedIn) "Your recent YouTube Music listening history" else "Recently played",
                                         icon = Icons.Rounded.History,
                                     )
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                        modifier = Modifier.padding(top = 10.dp),
-                                    ) {
-                                        itemsIndexed(state.recentPlays, key = { _, video -> "recent_" + video.id }) { index, video ->
-                                            MusicTrackSquareCard(
+                                    Column(Modifier.padding(top = 4.dp)) {
+                                        state.recentPlays.forEachIndexed { index, video ->
+                                            MixVideoRow(
                                                 video = video,
                                                 onClick = { onOpenQueue(state.recentPlays, index) },
-                                                onOptions = { trackOptionsFor = video },
+                                                trailing = {
+                                                    IconButton(onClick = { trackOptionsFor = video }) {
+                                                        Icon(
+                                                            Icons.Rounded.MoreVert,
+                                                            contentDescription = "Options",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                },
                                             )
                                         }
                                     }
@@ -399,16 +418,21 @@ fun MusicScreen(
                                         subtitle = "Your favorite saved tracks",
                                         icon = Icons.Rounded.Favorite,
                                     )
-                                    LazyRow(
-                                        contentPadding = PaddingValues(horizontal = 16.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                        modifier = Modifier.padding(top = 10.dp),
-                                    ) {
-                                        itemsIndexed(state.likedTracks, key = { _, video -> "liked_" + video.id }) { index, video ->
-                                            MusicTrackSquareCard(
+                                    Column(Modifier.padding(top = 4.dp)) {
+                                        state.likedTracks.forEachIndexed { index, video ->
+                                            MixVideoRow(
                                                 video = video,
                                                 onClick = { onOpenQueue(state.likedTracks, index) },
-                                                onOptions = { trackOptionsFor = video },
+                                                trailing = {
+                                                    IconButton(onClick = { trackOptionsFor = video }) {
+                                                        Icon(
+                                                            Icons.Rounded.MoreVert,
+                                                            contentDescription = "Options",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                },
                                             )
                                         }
                                     }
@@ -575,7 +599,7 @@ private fun MusicSectionHeader(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = c.primary,
+                tint = Mix.Accent,
                 modifier = Modifier.size(18.dp),
             )
             Text(
