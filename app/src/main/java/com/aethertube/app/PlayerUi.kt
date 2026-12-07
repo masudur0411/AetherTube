@@ -1681,6 +1681,19 @@ private fun MusicLyricsPanel(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            session.current?.masterDurationSec?.let { master ->
+                if (session.durationSec > 0 &&
+                    kotlin.math.abs(master - session.durationSec) > 3
+                ) {
+                    Text(
+                        "Lyrics are from a ${master}s version — if lines run early/late, adjust SYNC.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
             LyricsOffsetRow()
             Spacer(Modifier.height(4.dp))
 

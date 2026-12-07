@@ -93,8 +93,8 @@ object LyricsPrefs {
         prefs?.edit()?.putInt(K_OFFSET, clamped)?.apply()
     }
 
-    const val MIN_OFFSET_MS = -5000
-    const val MAX_OFFSET_MS = 5000
+    const val MIN_OFFSET_MS = -30000
+    const val MAX_OFFSET_MS = 30000
 }
 
 /**
@@ -160,6 +160,16 @@ internal val LYRICS_ISRC = Regex("""[A-Z]{2}[A-Z0-9]{3}\d{7}""")
 /** How far a hit's length may be from the playing track's (BitChord's tolerance). */
 internal const val LYRICS_DURATION_TOLERANCE_SECONDS = 3.0
 
+/**
+ * The video-client veto. A video's edit runs longer than the catalogue master
+ * its lyrics belong to (a longer front before the vocals, not a different
+ * recording), so on the exact title+artist match a length gap of tens of
+ * seconds is real and expected. Duration therefore RANKS the accepted hits
+ * and never vetoes one that names the right song: the bound an exact match
+ * has to clear is this, not [LYRICS_DURATION_TOLERANCE_SECONDS].
+ */
+internal const val LYRICS_DURATION_VETO_SECONDS = 20.0
+
 internal fun lyricsNormalized(value: String): String =
     Normalizer.normalize(value, Normalizer.Form.NFD)
         .replace(Regex("""\p{Mn}+"""), "")
@@ -206,7 +216,7 @@ internal fun lyricsArtistsOf(artist: String): Set<String> =
  *  - the words in those brackets that name a different recording are the same
  *    on both sides;
  *  - at least one credited artist is shared;
- *  - the length is within [LYRICS_DURATION_TOLERANCE_SECONDS], when both are known.
+ *  - the length is within [LYRICS_DURATION_VETO_SECONDS], when both are known.
  *
  * Of the hits that pass, the closest in length wins.
  */
@@ -231,9 +241,25 @@ internal fun bestRecordingMatch(
                 lyricsCoreOf(name) == wantedTitle &&
                 lyricsVersionOf(name) == wantedVersion &&
                 (wantedArtists.isEmpty() || lyricsArtistsOf(hit.artist.orEmpty()).any { it in wantedArtists }) &&
-                distance(hit) <= LYRICS_DURATION_TOLERANCE_SECONDS
+                distance(hit) <= LYRICS_DURATION_VETO_SECONDS
         }
         .minByOrNull(::distance)
+}
+
+/**
+ * "2:38.961" (LyricsPlus metadata.totalDuration) into whole seconds, 159.
+ * Accepts H:MM:SS.mmm and M:SS.mmm; null when absent or unreadable.
+ */
+internal fun parseTotalDurationSeconds(value: String?): Int? {
+    if (value.isNullOrBlank()) return null
+    val parts = value.trim().split(':')
+    if (parts.isEmpty() || parts.size > 3) return null
+    var seconds = 0.0
+    for (part in parts) {
+        val number = part.toDoubleOrNull() ?: return null
+        seconds = seconds * 60.0 + number
+    }
+    return if (seconds > 0) Math.round(seconds).toInt() else null
 }
 
 /** A timed word run: the raw syllable/word with the span of the song it is sung over. */
@@ -665,6 +691,15 @@ internal object LyricsFetchers {
 
         /** What the identify step matched, so BiniLyrics need not search twice. */
         var identified: RecordingHit? = null
+
+        /**
+         * The total duration the current provider's own metadata reported
+         * (LyricsPlus responses carry metadata.totalDuration), in whole
+         * seconds. Null when the provider reports none. The lyrics panel turns
+         * a large gap against the playing video into its one-line version
+         * hint; no auto-shift, the SYNC control stays the user's cure.
+         */
+        var masterDurationSec: Int? = null
     }
 
     private fun durationDistance(hitSeconds: Int, lookup: Lookup): Long =
@@ -898,6 +933,8 @@ internal object LyricsFetchers {
         val body = get(url) ?: return null
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         val lyrics = json.optJSONArray("lyrics") ?: return null
+        lookup.masterDurationSec =
+            parseTotalDurationSeconds(json.optJSONObject("metadata")?.optString("totalDuration"))
         val lines = (0 until lyrics.length()).mapNotNull { i ->
             val line = lyrics.optJSONObject(i) ?: return@mapNotNull null
             val start = line.optLong("time", -1L)
@@ -1432,7 +1469,11 @@ class LyricsSession internal constructor(
                         if ((lineSynced ?: plain) != null && provider == LyricsProviderName.GENIUS) continue
                         val lines = runCatching { job.await() }.getOrNull() ?: continue
                         if (lines.any { it.isWordSynced }) {
-                            current = LyricsDoc(lines, provider.label)
+                            current = LyricsDoc(
+                                lines,
+                                provider.label,
+                                (lookup.masterDurationSec).takeIf { provider == LyricsProviderName.LYRICS_PLUS },
+                            )
                             currentProvider = provider
                             return@coroutineScope
                         }
@@ -1443,7 +1484,11 @@ class LyricsSession internal constructor(
                         }
                     }
                     (lineSynced ?: plain)?.let { (provider, lines) ->
-                        current = LyricsDoc(lines, provider.label)
+                        current = LyricsDoc(
+                            lines,
+                            provider.label,
+                            (lookup.masterDurationSec).takeIf { provider == LyricsProviderName.LYRICS_PLUS },
+                        )
                         currentProvider = provider
                     }
                 } finally {
@@ -1465,7 +1510,11 @@ class LyricsSession internal constructor(
             val lines = runCatching { LyricsFetchers.fetch(provider, lookup) }.getOrNull()
             if (lines != null && lines.any { it.text.isNotBlank() }) {
                 states[provider] = State.FOUND
-                current = LyricsDoc(lines, provider.label)
+                current = LyricsDoc(
+                    lines,
+                    provider.label,
+                    (lookup.masterDurationSec).takeIf { provider == LyricsProviderName.LYRICS_PLUS },
+                )
                 currentProvider = provider
             } else {
                 states[provider] = State.NOT_FOUND

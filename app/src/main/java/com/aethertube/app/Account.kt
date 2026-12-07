@@ -111,7 +111,12 @@ data class LyricLine(
 
 
 @Immutable
-data class LyricsDoc(val lines: List<LyricLine>, val provider: String? = null) {
+data class LyricsDoc(
+    val lines: List<LyricLine>,
+    val provider: String? = null,
+    /** Whole seconds of the version the provider's metadata served, when it reports one. */
+    val masterDurationSec: Int? = null,
+) {
     val synced: Boolean get() = lines.any { it.timeMs >= 0 }
     val wordSynced: Boolean get() = lines.any { it.isWordSynced }
     val plain: String get() = lines.joinToString("\n") { it.text }

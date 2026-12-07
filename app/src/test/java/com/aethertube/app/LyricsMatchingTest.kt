@@ -49,13 +49,44 @@ class LyricsMatchingTest {
     }
 
     @Test
+    fun `an exact match survives a video edit longer than the master`() {
+        // The real case: video 165 s, catalogue master 158.961 s (~6 s apart).
+        val picked = bestRecordingMatch(
+            listOf(hit("Song", "Artist", 159.0)),
+            title = "Song", artist = "Artist", durationMs = 165_000,
+        )
+        assertEquals(159.0, picked?.durationSec ?: -1.0, 0.0)
+    }
+
+    @Test
     fun `outside the duration tolerance is rejected`() {
         assertNull(
             bestRecordingMatch(
-                listOf(hit("Song", "Artist", 210.0)),
+                listOf(hit("Song", "Artist", 228.0)),
                 title = "Song", artist = "Artist", durationMs = 202_000,
             ),
         )
+    }
+
+    @Test
+    fun `closest duration wins among exact matches`() {
+        val picked = bestRecordingMatch(
+            listOf(hit("Song", "Artist", 159.0), hit("Song", "Artist", 164.0)),
+            title = "Song", artist = "Artist", durationMs = 165_000,
+        )
+        assertEquals(164.0, picked?.durationSec ?: -1.0, 0.0)
+    }
+
+    @Test
+    fun `total duration metadata parses`() {
+        assertEquals(159, parseTotalDurationSeconds("2:38.961"))
+        assertEquals(165, parseTotalDurationSeconds("2:45"))
+        assertEquals(2746, parseTotalDurationSeconds("45:45.5"))
+        assertEquals(3605, parseTotalDurationSeconds("1:00:05.0"))
+        assertNull(parseTotalDurationSeconds(null))
+        assertNull(parseTotalDurationSeconds(""))
+        assertNull(parseTotalDurationSeconds("not a time"))
+        assertNull(parseTotalDurationSeconds("0:00.000"))
     }
 
     @Test
