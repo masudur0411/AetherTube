@@ -687,7 +687,7 @@ fun LibraryScreen(
                 // Local on-device history (#54): videos played while signed out
                 // are recorded by WatchHistory and shown here.
                 if (WatchHistory.videos.isNotEmpty() && !PrivacyPrefs.hideHistory) {
-                    item(key = "localHistoryTitle") { SectionTitle(I18n.t("history", "History")) }
+                    item(key = "localHistoryTitle") { MixSectionTitle(I18n.t("history", "History")) }
                     item(key = "localHistory") {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -698,7 +698,7 @@ fun LibraryScreen(
                     }
                 }
                 if (LocalPlaylists.refs().isNotEmpty()) {
-                    item(key = "localPlaylistsTitle") { SectionTitle("Playlists") }
+                    item(key = "localPlaylistsTitle") { MixSectionTitle("Playlists") }
                     items(LocalPlaylists.refs().chunked(2), key = { row -> row.joinToString { it.id } }) { row ->
                         Row(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { pl -> PlaylistTile(pl, Modifier.weight(1f)) { onOpenPlaylist(pl) } }
@@ -724,7 +724,7 @@ fun LibraryScreen(
             val mergedHistory = (WatchHistory.videos + lib.history.videos).distinctBy { it.id }
                 .filter { v -> !PrivacyPrefs.hideHistory && (historyQuery.isBlank() || v.title.contains(historyQuery, ignoreCase = true) || v.channel.contains(historyQuery, ignoreCase = true)) }
             if (!PrivacyPrefs.hideHistory) item(key = "historyTitle") {
-                SectionTitle(I18n.t("history", "History"))
+                MixSectionTitle(I18n.t("history", "History"))
             }
             if (!PrivacyPrefs.hideHistory && mergedHistory.size > 3) item(key = "historySearch") {
                 HistorySearchField(historyQuery) { historyQuery = it }
@@ -813,7 +813,7 @@ fun LibraryScreen(
                 }
             }
 
-            item(key = "playlistsTitle") { SectionTitle("Playlists") }
+            item(key = "playlistsTitle") { MixSectionTitle("Playlists") }
             // Playlists sit right under History so the cards are always
             // visible without scrolling past Subscriptions. The old pinned
             // "Aether Music Downloads" entry stays gone; local on-device

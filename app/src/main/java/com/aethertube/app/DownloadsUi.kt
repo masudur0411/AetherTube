@@ -270,13 +270,13 @@ fun DownloadsScreen(
                 val active = shown.filter { it.status != DownloadStatus.Complete }
                 val finished = shown.filter { it.status == DownloadStatus.Complete }
                 if (active.isNotEmpty()) {
-                    item(key = "activeTitle") { SectionTitle("Downloading") }
+                    item(key = "activeTitle") { MixSectionTitle("Downloading") }
                     items(active, key = { "a-" + it.key }) { task ->
                         DownloadRow(task, onOpen = null)
                     }
                 }
                 if (finished.isNotEmpty()) {
-                    item(key = "doneTitle") { SectionTitle(if (section == 0) "Videos" else "Music") }
+                    item(key = "doneTitle") { MixSectionTitle(if (section == 0) "Videos" else "Music") }
                     items(finished, key = { "d-" + it.key }) { task ->
                         DownloadRow(
                             task,
@@ -299,14 +299,14 @@ private fun DownloadSectionPill(label: String, count: Int, selected: Boolean, on
     Row(
         Modifier
             .clip(CircleShape)
-            .background(if (selected) c.primary else c.surfaceContainerHigh)
+            .background(if (selected) c.onSurface else c.surfaceContainerHigh)
             .pressable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
-            color = if (selected) c.onPrimary else c.onSurface,
+            color = if (selected) c.surface else c.onSurface,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -314,7 +314,7 @@ private fun DownloadSectionPill(label: String, count: Int, selected: Boolean, on
             Spacer(Modifier.width(6.dp))
             Text(
                 count.toString(),
-                color = if (selected) c.onPrimary.copy(alpha = 0.8f) else c.onSurfaceVariant,
+                color = if (selected) c.surface.copy(alpha = 0.8f) else c.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -340,7 +340,7 @@ private fun DownloadRow(task: DownloadTask, onOpen: (() -> Unit)?) {
                 Thumbnail(
                     task.thumbFile?.let { "file://$it" } ?: task.thumbnail,
                     Modifier.size(width = 132.dp, height = 74.dp),
-                    radius = 12,
+                    radius = 10,
                     videoId = task.videoId,
                 )
                 DurationPill(task.durationSec, Modifier.align(Alignment.BottomEnd).padding(5.dp), small = true)

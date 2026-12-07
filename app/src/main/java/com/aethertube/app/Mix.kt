@@ -1,6 +1,7 @@
 package com.aethertube.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -366,5 +369,61 @@ fun MixContinueRow(videos: List<VideoItem>, onOpen: (VideoItem) -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+/** Horizontal poster row (More Like This). */
+@Composable
+fun MixPosterRow(videos: List<VideoItem>, onOpen: (VideoItem) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(videos.take(12), key = { "poster-${it.id}" }) { video ->
+            Column(
+                Modifier
+                    .width(112.dp)
+                    .prefetchOnPress(video.id)
+                    .pressable(pressedScale = 0.96f) { onOpen(video) },
+            ) {
+                Thumbnail(video.thumbnail, Modifier.fillMaxWidth().aspectRatio(2f / 3f), radius = 9, videoId = video.id)
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    video.title,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+/** Red-tinted entry card that opens the karaoke lyrics panel. */
+@Composable
+fun MixLyricsCard(onOpen: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .pressable(onClick = onOpen)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Mix.Accent.copy(alpha = 0.14f))
+            .border(1.dp, Mix.Accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = Mix.Accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Karaoke Lyrics", color = c.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("SYNC ±30s", color = c.onSurfaceVariant, fontSize = 11.5.sp)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }

@@ -218,6 +218,15 @@ fun PlayerScreen(
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var descriptionOpen by remember(item.id) { mutableStateOf(false) }
 
+    var showLyrics by remember(item.id) { mutableStateOf(false) }
+    val lyricsSession = remember(item.id) {
+        LyricsProviders.sessionFor(item.id, item.title, item.channel, item.durationSec)
+    }
+    var lyricsEnglish by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(item.id, showLyrics) {
+        if (showLyrics && lyricsSession.current == null && !lyricsSession.loading) lyricsSession.fetchAuto()
+    }
+
     val context = LocalContext.current
     var dominantColor by remember(item.id) { mutableStateOf(c.primaryContainer) }
     LaunchedEffect(item.thumbnail) {
@@ -375,11 +384,11 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = bottom + 32.dp),
                     ) {
-                        item(key = "wideMoreTitle") { SectionTitle("More videos") }
+                        item(key = "wideMoreTitle") { MixSectionTitle("Up Next") }
                         val related = details?.related.orEmpty()
                         if (related.isNotEmpty()) {
                             items(related, key = { "wide-rel-" + it.id }) { video ->
-                                Box(Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) { VideoRow(video, onClick = { onOpen(video) }) }
+                                MixVideoRow(video, onClick = { onOpen(video) })
                             }
                         } else if (state.loading) {
                             item(key = "wideLoading") {
@@ -422,11 +431,18 @@ fun PlayerScreen(
                 contentPadding = PaddingValues(bottom = bottom + 32.dp),
             ) {
                 item(key = "info") { VideoDetailsBlock(state, item, details, c, descriptionOpen, { descriptionOpen = !descriptionOpen }, isLiveStream) }
+                if (!isLiveStream) {
+                    item(key = "lyrics_card") { MixLyricsCard(onOpen = { showLyrics = true }) }
+                }
                 val related = details?.related.orEmpty()
                 if (related.isNotEmpty()) {
-                    item(key = "moreTitle") { SectionTitle("More videos") }
-                    items(related, key = { "rel-" + it.id }) { video ->
-                        Box(Modifier.padding(horizontal = 20.dp)) { VideoRow(video, onClick = { onOpen(video) }) }
+                    item(key = "upNextTitle") { MixSectionTitle("Up Next") }
+                    items(related.take(3), key = { "upnext-" + it.id }) { video ->
+                        MixVideoRow(video, onClick = { onOpen(video) })
+                    }
+                    if (related.size > 3) {
+                        item(key = "moreLikeTitle") { MixSectionTitle("More Like This") }
+                        item(key = "moreLikeRow") { MixPosterRow(related.drop(3), onOpen) }
                     }
                 } else if (state.loading) {
                     item(key = "loading") {
@@ -464,6 +480,31 @@ fun PlayerScreen(
                     onClose = { state.sheet = null },
                     creatorAvatar = detailItem?.avatar,
                     creatorName = detailItem?.channel.orEmpty(),
+                )
+            }
+        }
+
+        if (!state.isMusicMode && showLyrics) {
+            Box(Modifier.fillMaxSize().zIndex(4f)) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .pressable { showLyrics = false },
+                )
+                MusicLyricsPanel(
+                    session = lyricsSession,
+                    positionMs = state.positionMs,
+                    durationMs = item.durationSec * 1000L,
+                    englishScript = lyricsEnglish,
+                    onToggleEnglish = { lyricsEnglish = !lyricsEnglish },
+                    onSeek = { state.seekTo(it) },
+                    onDismiss = { showLyrics = false },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp)
+                        .padding(bottom = bottom + 10.dp),
                 )
             }
         }
@@ -637,7 +678,7 @@ private fun PlayerActions(state: PlayerState) {
                 label = if (item.localUri != null) I18n.t("downloaded", "Downloaded") else I18n.t("download", "Download"),
                 active = item.localUri != null,
                 flourish = Flourish.Pop,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(50),
                 description = "Download video",
             ) {
                 if (item.localUri != null) {
@@ -660,7 +701,7 @@ private fun PlayerActions(state: PlayerState) {
                 label = I18n.t("share", "Share"),
                 active = false,
                 flourish = Flourish.Pop,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(50),
                 description = "Share video",
             ) {
                 val url = "https://youtu.be/${item.id}"
@@ -699,7 +740,7 @@ private fun AccountActions(state: PlayerState) {
             active = like == LikeStatus.Like,
             flourish = Flourish.Pop,
             labelRollsUp = rising,
-            shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+            shape = RoundedCornerShape(50),
             description = "Like",
         ) {
             state.toggleLike()
@@ -709,7 +750,7 @@ private fun AccountActions(state: PlayerState) {
             label = state.displayDislikes.takeIf { it >= 0 }?.let { formatCount(it) },
             active = like == LikeStatus.Dislike,
             flourish = Flourish.Droop,
-            shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 18.dp, bottomEnd = 18.dp),
+            shape = RoundedCornerShape(50),
             description = "Dislike",
         ) {
             state.toggleDislike()

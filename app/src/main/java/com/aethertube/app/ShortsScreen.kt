@@ -178,6 +178,21 @@ private class ShortsFeedState(
 
     private val seen = HashSet<String>()
 
+    /** Which feed the pager shows: "shorts" (home) or "subs" (subscriptions). */
+    var source by mutableStateOf("shorts")
+        private set
+
+    fun switchTo(newSource: String, ctx: Context? = null) {
+        if (newSource == source) return
+        source = newSource
+        videos = emptyList()
+        seen.clear()
+        next = null
+        loaded = false
+        error = null
+        load(ctx)
+    }
+
     fun load(ctx: Context? = null) {
         if (loading || loaded) return
         loading = true
@@ -185,7 +200,7 @@ private class ShortsFeedState(
         // Instant start from the warmed first page when there is one; a
         // fresh page is still fetched behind it and only appends new items,
         // so the pager never jumps under the user.
-        val warm = if (seed == null) ShortsWarmCache.freshPage() else null
+        val warm = if (seed == null && source == "shorts") ShortsWarmCache.freshPage() else null
         if (warm != null && warm.videos.isNotEmpty()) {
             videos = merge(warm.videos)
             seen += videos.map { it.id }
@@ -194,7 +209,14 @@ private class ShortsFeedState(
             StreamCache.prefetchAll(videos.take(8).map { it.id })
         }
         scope.launch {
-            runCatching { InnerTube.shorts(null, seen) }
+            runCatching {
+                if (source == "subs") {
+                    val p = InnerTube.subscriptionsFeed(null)
+                    FeedPage(p.videos.filter { it.isShort }, p.next)
+                } else {
+                    InnerTube.shorts(null, seen)
+                }
+            }
                 .onSuccess { page ->
                     if (warm != null) {
                         val extra = page.videos.filter { it.id !in seen }
@@ -208,7 +230,7 @@ private class ShortsFeedState(
                         seen += videos.map { it.id }
                         next = page.next
                         loaded = true
-                        if (videos.isEmpty()) error = "No Shorts found for this account."
+                        if (videos.isEmpty()) error = if (source == "subs") "No Shorts from your subscriptions yet." else "No Shorts found for this account."
                         // Start resolving streams the moment the list lands,
                         // not when the pager settles — extraction is the
                         // slow part, and the first Shorts should be warm.
@@ -224,6 +246,26 @@ private class ShortsFeedState(
         if (refreshing || loading) return
         refreshing = true
         error = null
+        if (source == "subs") {
+            scope.launch {
+                val page = runCatching {
+                    InnerTube.subscriptionsFeed(null).let { FeedPage(it.videos.filter { v -> v.isShort }, it.next) }
+                }.getOrNull()
+                if (page != null && page.videos.isNotEmpty()) {
+                    videos = merge(page.videos)
+                    seen.clear()
+                    seen += videos.map { it.id }
+                    next = page.next
+                    loaded = true
+                    error = null
+                    StreamCache.prefetchAll(videos.take(8).map { it.id })
+                } else {
+                    error = "Couldn't load Subscriptions Shorts."
+                }
+                refreshing = false
+            }
+            return
+        }
         scope.launch {
             val token = next
             val page = runCatching { InnerTube.newShorts(seen, token) }.getOrNull()
@@ -244,7 +286,7 @@ private class ShortsFeedState(
 
     private fun merge(page: List<VideoItem>): List<VideoItem> {
         val merged = LinkedHashMap<String, VideoItem>()
-        seed?.let { merged[it.id] = it }
+        if (source == "shorts") seed?.let { merged[it.id] = it }
         page.forEach { merged.putIfAbsent(it.id, it) }
         return merged.values.toList()
     }
@@ -254,7 +296,14 @@ private class ShortsFeedState(
         loading = true
         scope.launch {
             val token = next
-            runCatching { InnerTube.shorts(token, seen) }
+            runCatching {
+                if (source == "subs") {
+                    val p = InnerTube.subscriptionsFeed(token)
+                    FeedPage(p.videos.filter { it.isShort }, p.next)
+                } else {
+                    InnerTube.shorts(token, seen)
+                }
+            }
                 .onSuccess { page ->
                     val known = videos.mapTo(HashSet()) { it.id }
                     val newItems = page.videos.filter { known.add(it.id) }
@@ -312,6 +361,7 @@ fun ShortsScreen(
     }
     val feed = remember(startItem?.id) { ShortsFeedState(scope, startItem) }
     LaunchedEffect(feed) { feed.load(context) }
+    var shortsSource by remember { mutableStateOf("shorts") }
 
     val pager = rememberPagerState(pageCount = { feed.videos.size })
     val page = if (feed.videos.isEmpty()) 0 else pager.settledPage.coerceIn(0, feed.videos.lastIndex)
@@ -844,6 +894,12 @@ fun ShortsScreen(
                     if (!inPip) {
                         ShortsTopBar(
                             onBack = onBack,
+                            source = shortsSource,
+                            onSwitchSource = { newSource ->
+                                shortsSource = newSource
+                                feed.switchTo(newSource, context)
+                                scope.launch { pager.scrollToPage(0) }
+                            },
                             muted = muted,
                             onToggleMute = { muted = !muted },
                             onSearch = onSearch,
@@ -1090,6 +1146,8 @@ fun ShortsScreen(
 @Composable
 private fun ShortsTopBar(
     onBack: () -> Unit,
+    source: String,
+    onSwitchSource: (String) -> Unit,
     muted: Boolean,
     onToggleMute: () -> Unit,
     onSearch: () -> Unit,
@@ -1107,12 +1165,10 @@ private fun ShortsTopBar(
     ) {
         ShortsCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, backdrop, glass)
         Spacer(Modifier.width(8.dp))
-        Text(
-            "Shorts",
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ShortsTab(I18n.t("tab_shorts", "Shorts"), source == "shorts") { onSwitchSource("shorts") }
+            ShortsTab(I18n.t("tab_subscriptions", "Subscriptions"), source == "subs") { onSwitchSource("subs") }
+        }
         Spacer(Modifier.weight(1f))
         ShortsCircleButton(if (muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp, "Sound", onToggleMute, backdrop, glass)
         Spacer(Modifier.width(6.dp))
@@ -1127,6 +1183,31 @@ private fun ShortsTopBar(
         )
         Spacer(Modifier.width(6.dp))
         ShortsCircleButton(Icons.Rounded.Search, "Search", onSearch, backdrop, glass)
+    }
+}
+
+@Composable
+private fun ShortsTab(label: String, active: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .pressable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            label,
+            color = if (active) Color.White else Color.White.copy(alpha = 0.55f),
+            fontSize = 15.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+        )
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier
+                .width(24.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (active) Mix.Accent else Color.Transparent),
+        )
     }
 }
 
@@ -1283,18 +1364,19 @@ private fun ShortsDetails(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White)
+                        .background(Mix.Accent)
                         .pressable(onClick = onSubscribe)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text(I18n.t("subscribe", "Subscribe"), color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(I18n.t("subscribe", "Subscribe"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Spacer(Modifier.width(10.dp))
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .background(Mix.Chip)
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
                         .pressable(onClick = onSubscribe)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
