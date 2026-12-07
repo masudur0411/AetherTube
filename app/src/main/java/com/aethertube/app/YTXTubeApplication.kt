@@ -47,6 +47,7 @@ class AetherTubeApplication : Application(), ImageLoaderFactory {
         PipSettings.init(this)
         MiniPlayerSettings.init(this)
         ShortsSuggestionSettings.init(this)
+        ChannelHomeSettings.init(this)
         PrivacyPrefs.init(this)
         LyricsPrefs.init(this)
         ResumeStore.init(this)

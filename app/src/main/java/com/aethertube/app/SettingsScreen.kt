@@ -770,6 +770,13 @@ private fun AppearanceThemeContent(context: Context) {
             onCheckedChange = { GlassSettings.updateEnabled(it) },
         )
 
+        SettingsSwitchRow(
+            title = I18n.t("autoscroll_latest", "Auto-scroll Latest grid"),
+            subtitle = I18n.t("autoscroll_latest_sub", "The Latest grid on a channel's Home drifts slowly on its own"),
+            checked = ChannelHomeSettings.autoScrollLatest,
+            onCheckedChange = { ChannelHomeSettings.set(it) },
+        )
+
         HorizontalDivider(color = c.onSurface.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
 
         Column(
