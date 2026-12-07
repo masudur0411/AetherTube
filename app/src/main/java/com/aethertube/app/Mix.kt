@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * Mix design system: a Netflix x YouTube look. Fixed palette, cards on a
@@ -60,6 +61,46 @@ object Mix {
     val Accent = Color(0xFFE50914)
     val Text1 = Color(0xFFF5F5F7)
     val Text2 = Color(0xFFA3A3AB)
+}
+
+/** True on tablets and TVs: the Mix wide layouts kick in. */
+@Composable
+fun isMixWide(): Boolean =
+    TvMode.isTv || LocalConfiguration.current.screenWidthDp >= 600
+
+/** Wide-screen feed card: thumbnail on top, title + channel under it. */
+@Composable
+fun MixWideCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .prefetchOnPress(video.id)
+            .pressable(pressedScale = 0.97f, onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+            Thumbnail(video.thumbnail, Modifier.fillMaxSize(), radius = 0, videoId = video.id)
+            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true, isLive = video.isLive)
+            ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            video.title,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            color = c.onSurface,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            video.channel,
+            fontSize = 11.5.sp,
+            color = c.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** Chip colours that stay readable in BOTH themes: no dark blocks on white. */
@@ -166,7 +207,7 @@ fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit) {
             Modifier
                 .padding(horizontal = 16.dp)
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .then(if (isMixWide()) Modifier.height(340.dp) else Modifier.aspectRatio(16f / 9f))
                 .clip(RoundedCornerShape(20.dp))
                 .prefetchOnPress(video.id)
                 .pressable(pressedScale = 0.99f, onLongClick = { menu(video) }, onClick = { onOpen(video) }),

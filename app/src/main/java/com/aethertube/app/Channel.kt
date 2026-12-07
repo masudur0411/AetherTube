@@ -441,7 +441,12 @@ fun ChannelScreen(
             contentFade.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
         }
     }
-    val contentMod = Modifier.graphicsLayer { alpha = contentFade.value }
+    val widePad = with(androidx.compose.ui.platform.LocalConfiguration.current) {
+        if (screenWidthDp > 992) ((screenWidthDp - 960) / 2).dp else 0.dp
+    }
+    val contentMod = Modifier
+        .padding(horizontal = widePad)
+        .graphicsLayer { alpha = contentFade.value }
 
     Box(Modifier.fillMaxSize().background(c.surface)) {
     CollapsingHeaderLayout(

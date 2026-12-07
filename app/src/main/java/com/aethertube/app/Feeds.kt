@@ -242,9 +242,15 @@ fun FeedList(
     /** When non-empty, a YouTube-style Shorts shelf is woven into the list. */
     shortsShelf: List<VideoItem> = emptyList(),
     onOpenShort: (VideoItem) -> Unit = {},
+    /** Home on tablets: lay the feed out as a wide grid instead of rows. */
+    grid: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
     val listVideos = videos ?: feed.videos
+    val gridColumns = if (grid) {
+        val w = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        if (w >= 840) 3 else 2
+    } else 1
     val scope = rememberCoroutineScope()
     LaunchedEffect(listVideos, channelAvatarSeed) {
         ChannelAvatars.resolve(scope, listVideos, channelAvatarSeed)
@@ -266,29 +272,11 @@ fun FeedList(
         // videos; mirror that instead of mixing Shorts in as video cards.
         val shelfAt = if (shortsShelf.isNotEmpty()) minOf(4, listVideos.size) else -1
         if (shelfAt >= 0) {
-            items(listVideos.take(shelfAt), key = { it.id }) { video ->
-                MixVideoRow(
-                    video,
-                    onClick = { onOpen(video) },
-                    modifier = Modifier.animateItem(),
-                )
-            }
+            wideGridItems(listVideos.take(shelfAt), gridColumns, onOpen)
             item(key = "shorts_shelf") { ShortsShelf(shortsShelf, onOpenShort) }
-            items(listVideos.drop(shelfAt), key = { it.id }) { video ->
-                MixVideoRow(
-                    video,
-                    onClick = { onOpen(video) },
-                    modifier = Modifier.animateItem(),
-                )
-            }
+            wideGridItems(listVideos.drop(shelfAt), gridColumns, onOpen)
         } else {
-            items(listVideos, key = { it.id }) { video ->
-                MixVideoRow(
-                    video,
-                    onClick = { onOpen(video) },
-                    modifier = Modifier.animateItem(),
-                )
-            }
+            wideGridItems(listVideos, gridColumns, onOpen)
         }
         when {
 
@@ -313,6 +301,33 @@ fun FeedList(
 
 
 
+
+/** Feed items: Mix rows on phones, chunked wide cards on tablets. */
+private fun LazyListScope.wideGridItems(
+    videos: List<VideoItem>,
+    columns: Int,
+    onOpen: (VideoItem) -> Unit,
+) {
+    if (columns <= 1) {
+        items(videos, key = { it.id }) { video ->
+            MixVideoRow(
+                video,
+                onClick = { onOpen(video) },
+                modifier = Modifier.animateItem(),
+            )
+        }
+        return
+    }
+    items(videos.chunked(columns), key = { row -> row.joinToString("-") { it.id } }) { row ->
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            row.forEach { v -> MixWideCard(v, { onOpen(v) }, Modifier.weight(1f)) }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
 
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)

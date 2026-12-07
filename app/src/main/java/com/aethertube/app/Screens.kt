@@ -88,6 +88,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.widthIn
 
 
 
@@ -245,6 +246,7 @@ fun HomeScreen(
             }
             else -> FeedList(
                 feed = lib.home,
+                grid = true,
                 contentPadding = contentPadding.withTop(top),
                 onOpen = onOpen,
                 scrollToTop = scrollToTop,
@@ -690,7 +692,12 @@ fun LibraryScreen(
             onRefresh = { lib.history.refresh(); lib.loadPlaylists(); lib.loadChannels() },
             topPadding = top,
         ) {
-        LazyColumn(state = rememberScrollToTop(scrollToTop), contentPadding = contentPadding.withTop(top)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            state = rememberScrollToTop(scrollToTop),
+            contentPadding = contentPadding.withTop(top),
+            modifier = Modifier.then(if (isMixWide()) Modifier.widthIn(max = 960.dp) else Modifier),
+        ) {
             if (!signedIn) {
                 // Local on-device history (#54): videos played while signed out
                 // are recorded by WatchHistory and shown here.
@@ -853,6 +860,7 @@ fun LibraryScreen(
                 }
             }
 
+        }
         }
         }
     }

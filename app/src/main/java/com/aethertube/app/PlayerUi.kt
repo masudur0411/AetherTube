@@ -157,6 +157,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+import androidx.compose.foundation.layout.widthIn
 
 
 
@@ -357,11 +358,14 @@ fun PlayerScreen(
         } else {
         val screenConfig = androidx.compose.ui.platform.LocalConfiguration.current
         val isWide = TvMode.isTv || screenConfig.screenWidthDp >= 640
-        if (isWide) {
+        val twoPane = isWide &&
+            (screenConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+                screenConfig.screenWidthDp >= 900)
+        if (twoPane) {
             Row(Modifier.fillMaxSize()) {
                 Column(
                     Modifier
-                        .weight(0.60f)
+                        .weight(0.62f)
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState())
                 ) {
@@ -372,11 +376,22 @@ fun PlayerScreen(
                     if (showDetails) {
                         VideoDetailsBlock(state, item, details, c, descriptionOpen, { descriptionOpen = !descriptionOpen }, isLiveStream)
                     }
+                    if (!isLiveStream) {
+                        MixLyricsCard(onOpen = { showLyrics = true })
+                    }
+                    val relatedWide = details?.related.orEmpty()
+                    if (relatedWide.size > 4) {
+                        MixSectionTitle("More Like This")
+                        MixPosterRow(relatedWide.drop(4), onOpen)
+                        relatedWide.drop(4).take(6).forEach { rel ->
+                            MixVideoRow(rel, onClick = { onOpen(rel) })
+                        }
+                    }
                     Spacer(Modifier.height(bottom + 32.dp))
                 }
                 Column(
                     Modifier
-                        .weight(0.40f)
+                        .weight(0.38f)
                         .fillMaxHeight()
                 ) {
                     Spacer(Modifier.height(top))
@@ -387,7 +402,7 @@ fun PlayerScreen(
                         item(key = "wideMoreTitle") { MixSectionTitle("Up Next") }
                         val related = details?.related.orEmpty()
                         if (related.isNotEmpty()) {
-                            items(related, key = { "wide-rel-" + it.id }) { video ->
+                            items(related.take(8), key = { "wide-rel-" + it.id }) { video ->
                                 MixVideoRow(video, onClick = { onOpen(video) })
                             }
                         } else if (state.loading) {
@@ -401,7 +416,12 @@ fun PlayerScreen(
                 }
             }
         } else {
-        Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .then(if (isWide) Modifier.widthIn(max = 840.dp) else Modifier.fillMaxWidth())
+        ) {
             Spacer(Modifier.height(top))
 
 
@@ -452,6 +472,7 @@ fun PlayerScreen(
                     }
                 }
             }
+        }
         }
 
 

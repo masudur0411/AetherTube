@@ -624,6 +624,11 @@ fun ShortsScreen(
 
     val glassTint = glassOverlayFill(0.5f)
 
+    val shortsPad = with(androidx.compose.ui.platform.LocalDensity.current) {
+        val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+        if (isMixWide() && cfg.screenWidthDp > 512) ((cfg.screenWidthDp - 480) / 2).dp else 0.dp
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (feed.videos.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -669,6 +674,7 @@ fun ShortsScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .padding(horizontal = shortsPad)
                         .graphicsLayer {
                             val s = 1f - 0.05f * pageOffset
                             scaleX = s

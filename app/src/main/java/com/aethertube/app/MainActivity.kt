@@ -881,9 +881,9 @@ fun AetherTubeApp() {
                     showVideo = !showPlayer && !showFullscreen,
                     backdrop = pageBackdrop,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
+                        .align(if (isMixWide()) Alignment.BottomEnd else Alignment.BottomCenter)
                         .padding(start = 16.dp, end = 16.dp, bottom = stackBottom + 12.dp)
-                        .widthIn(max = MiniWidth)
+                        .widthIn(max = if (isMixWide()) 360.dp else MiniWidth)
                         .graphicsLayer {
                             translationY = dismiss.value
                             alpha = (if (showPlayer) 0f else 1f) * (1f - (dismiss.value / (dismissDistance * 1.6f)).coerceIn(0f, 1f))
