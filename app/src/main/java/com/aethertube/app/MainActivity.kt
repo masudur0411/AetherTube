@@ -286,7 +286,8 @@ fun AetherTubeApp() {
     val player = rememberPlayerState()
     val scope = rememberCoroutineScope()
     val search = remember { SearchState(scope) }
-    val lib = remember { LibraryData(scope) }
+    val filesDir = LocalContext.current.filesDir
+    val lib = remember { LibraryData(scope, filesDir) }
     var signingIn by remember { mutableStateOf(false) }
     var openSettings by remember { mutableStateOf(false) }
     var openPlaylist by remember { mutableStateOf<PlaylistRef?>(null) }
@@ -313,6 +314,7 @@ fun AetherTubeApp() {
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(1_400)
         updateState.check()
+        updateState.maybeShowWhatsNew(appContext)
     }
     // Warm the Shorts feed + the first few stream extractions in the
     // background so opening the Shorts tab is instant instead of waiting on
@@ -435,12 +437,18 @@ fun AetherTubeApp() {
     }
     LaunchedEffect(tab, openChannel, openPlaylist) { barHidden = false }
 
+    // Extra bottom room for the bar+mini stack; animated so content settles smoothly.
+    val miniLift by animateDpAsState(
+        targetValue = if (hasMini) MiniHeight + MiniGap else 0.dp,
+        animationSpec = tween(200, easing = Motion.Emphasized),
+        label = "miniLift",
+    )
     val contentPadding = if (TvMode.isTv) {
         // TV navigates from a right-side rail instead of the bottom bar.
-        PaddingValues(end = 92.dp, bottom = (if (hasMini) MiniHeight + MiniGap else 0.dp) + 24.dp)
+        PaddingValues(end = 92.dp, bottom = miniLift + 24.dp)
     } else {
         PaddingValues(
-            bottom = navTop + (if (hasMini) MiniHeight + MiniGap else 0.dp) + 16.dp,
+            bottom = navTop + miniLift + 16.dp,
         )
     }
 
@@ -587,6 +595,7 @@ fun AetherTubeApp() {
         shortsEntry = null
     }
     BackHandler(enabled = updateState.visible) { updateState.dismiss() }
+    BackHandler(enabled = updateState.whatsNewVisible) { updateState.dismissWhatsNew() }
 
     val canHandleRootBack = !player.expanded && !openSettings && !openAllSubscriptions &&
         tab == Tab.Home && openPlaylist == null && openChannel == null &&
@@ -628,7 +637,7 @@ fun AetherTubeApp() {
             with(density) {
                 val w = constraints.maxWidth.toFloat()
                 val h = constraints.maxHeight.toFloat()
-                val miniBottom = h - (stackBottom + 12.dp).toPx()
+                val miniBottom = h - (navTop + MiniGap).toPx()
                 val side = StageSideGap.toPx()
                 val stageTop = stageTopPx
                 val stage = Rect(side, stageTop, w - side, stageTop + (w - 2 * side) / stageAspect)
@@ -882,7 +891,7 @@ fun AetherTubeApp() {
                     backdrop = pageBackdrop,
                     modifier = Modifier
                         .align(if (isMixWide()) Alignment.BottomEnd else Alignment.BottomCenter)
-                        .padding(start = 16.dp, end = 16.dp, bottom = stackBottom + 12.dp)
+                        .padding(start = 16.dp, end = 16.dp, bottom = navTop + MiniGap)
                         .widthIn(max = if (isMixWide()) 360.dp else MiniWidth)
                         .graphicsLayer {
                             translationY = dismiss.value
@@ -979,12 +988,10 @@ fun AetherTubeApp() {
                     .padding(end = 10.dp),
             )
         }
-        // With a mini player on screen the pill sits ABOVE it; the mini owns the bottom edge.
-        val barBottomPad by animateDpAsState(
-            targetValue = if (hasMini) stackBottom + 12.dp + MiniHeight + MiniGap else stackBottom + NavLift,
-            animationSpec = tween(200, easing = Motion.Emphasized),
-            label = "barBottomPad",
-        )
+        // The pill bar never moves: it stays pinned at its normal position even
+        // when a mini player is on screen. The mini docks ABOVE the bar instead,
+        // and the tab lists scroll clear of the bar+mini stack via contentPadding.
+        val barBottomPad = stackBottom + NavLift
         AnimatedVisibility(
             visible = showBottomBar && !TvMode.isTv && !barHidden && openChannel == null,
             enter = slideInVertically(tween(200, easing = Motion.Emphasized)) { it } + fadeIn(tween(160)),
@@ -1173,6 +1180,7 @@ fun AetherTubeApp() {
         }
 
         UpdateOverlay(updateState, pageBackdrop)
+        WhatsNewOverlay(updateState, pageBackdrop)
         }
     }
 }

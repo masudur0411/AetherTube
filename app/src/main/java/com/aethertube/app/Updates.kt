@@ -86,14 +86,17 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    • Added Caption support: Choose from all available subtitle and caption languages in the player without playback interruption.
-    • Fixed bottom bar: Liquid Glass active pill now renders behind tab icons and labels, matches glass blur at rest, and clears on hold.
-    • Added multiple Google/YouTube account login: Easily add, switch between, or remove accounts with smooth switching animations.
-    • Added landscape video gestures switch: Easily turn on or off volume (right edge) and brightness (left edge) vertical swipes in Settings.
-    • Adaptive stream quality: Auto resolution adapts to your measured connection speed to prevent buffering on videos and Shorts.
-    • Reorganized Settings: Appearance & Theme followed by General with corrected switch text layouts.
-    • Replaced header mark with the official AetherTube app icon.
-""".trimIndent()
+    • Fixed: the Subscribe bar is always visible on channel pages, signed out too (tapping it starts sign-in, never a crash).
+    • Home filter chips now stay sticky under the logo bar; the full header returns at the top.
+    • Top 10 today is region-aware and pulled from Trending, videos only.
+    • The bottom pill bar never moves anymore: the mini player docks above it and lists pad under it.
+    • Shorts recover from buffering on their own (fresh stream re-resolve + auto retry), with a Retry card if it still fails.
+    • Shorts fill the screen edge-to-edge on phones; tablets keep the centred view.
+    • Channel Videos tab: sort by Latest, Popular or Oldest.
+    • Karaoke lyrics card now appears on music videos only.
+    • Performance: home paints your last feed instantly on launch; player video first, comments load in parallel.
+    • What's new: release notes are shown once after each update.
+""".trimIndent().trimIndent()
 
 /**
  * Checks the GitHub releases feed, downloads the newest APK and hands it to the system installer.
@@ -199,6 +202,36 @@ class UpdateState(private val scope: CoroutineScope) {
         if (!downloading) visible = false
     }
 
+    // --- What's new: shown ONCE on the first launch of a new version ---
+    var whatsNewVisible by mutableStateOf(false)
+        private set
+    var whatsNewInfo by mutableStateOf<UpdateInfo?>(null)
+        private set
+
+    /**
+     * First launch after an update: fetch the release the user just landed on
+     * and show its notes once, then never again for that version. A release
+     * with no notes is simply skipped, never an empty box.
+     */
+    fun maybeShowWhatsNew(context: Context) {
+        val prefs = context.getSharedPreferences("aethertube_updates", Context.MODE_PRIVATE)
+        if (prefs.getString("whatsnew_shown", null) == BuildConfig.VERSION_NAME) return
+        scope.launch {
+            val latest = withContext(Dispatchers.IO) { runCatching { fetchLatest() }.getOrNull() }
+                ?: return@launch
+            // Only when this build IS that release — i.e. the user just updated to it.
+            if (latest.version != BuildConfig.VERSION_NAME) return@launch
+            prefs.edit().putString("whatsnew_shown", BuildConfig.VERSION_NAME).apply()
+            if (latest.notes.isBlank()) return@launch
+            whatsNewInfo = latest
+            whatsNewVisible = true
+        }
+    }
+
+    fun dismissWhatsNew() {
+        whatsNewVisible = false
+    }
+
     private fun fetchLatest(): UpdateInfo? {
         val request = Request.Builder()
             .url("https://api.github.com/repos/masudur0411/AetherTube/releases/latest")
@@ -302,11 +335,132 @@ fun isNewerVersion(remote: String, current: String): Boolean {
 
 private fun isNewer(remote: String, current: String) = isNewerVersion(remote, current)
 
+/** Light markdown cleanup: headings and bullets become readable plain text. */
+internal fun formatReleaseNotes(notes: String): String =
+    notes.lines().joinToString("\n") { raw ->
+        val line = raw.trim()
+        when {
+            line.startsWith("### ") -> "• " + line.removePrefix("### ")
+            line.startsWith("## ") -> line.removePrefix("## ")
+            line.startsWith("# ") -> line.removePrefix("# ")
+            line.startsWith("- ") || line.startsWith("* ") -> "• " + line.substring(2)
+            else -> line
+        }
+    }.replace("**", "").replace("`", "").trim()
+
 private fun formatUpdateSize(bytes: Long): String = when {
     bytes <= 0L -> ""
     bytes >= 1024L * 1024L -> String.format("%.1f MB", bytes / (1024f * 1024f))
     bytes >= 1024L -> "${bytes / 1024L} KB"
     else -> "$bytes B"
+}
+
+@Composable
+fun WhatsNewOverlay(state: UpdateState, backdrop: Backdrop) {
+    val info = state.whatsNewInfo
+    val c = MaterialTheme.colorScheme
+
+    AnimatedVisibility(
+        visible = state.whatsNewVisible && info != null,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(150)),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.38f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { state.dismissWhatsNew() },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedVisibility(
+                visible = state.whatsNewVisible,
+                enter = scaleIn(
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
+                    initialScale = 0.86f,
+                ) + fadeIn(tween(220)),
+                exit = scaleOut(tween(140), targetScale = 0.94f) + fadeOut(tween(140)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(22.dp)
+                        .widthIn(max = 410.dp)
+                        .clip(RoundedCornerShape(30.dp))
+                        .liquidGlass(
+                            backdrop,
+                            glassSpec(
+                                shape = RoundedCornerShape(30.dp),
+                                tint = glassFill(0.9f),
+                                blur = 26.dp,
+                                refractionHeight = 16.dp,
+                                refractionAmount = 24.dp,
+                            ),
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { }
+                        .padding(22.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(c.primary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = c.primary,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(13.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "What's new in ${info?.version.orEmpty()}",
+                                color = c.onSurface,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                "AetherTube ${info?.version.orEmpty()}",
+                                color = c.onSurfaceVariant,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        formatReleaseNotes(info?.notes.orEmpty()),
+                        color = c.onSurface.copy(alpha = 0.92f),
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { state.dismissWhatsNew() }) {
+                            Text("Got it", color = c.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

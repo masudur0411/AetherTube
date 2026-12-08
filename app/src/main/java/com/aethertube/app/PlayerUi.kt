@@ -227,6 +227,17 @@ fun PlayerScreen(
     LaunchedEffect(item.id, showLyrics) {
         if (showLyrics && lyricsSession.current == null && !lyricsSession.loading) lyricsSession.fetchAuto()
     }
+    // Karaoke Lyrics card is MUSIC ONLY: Music mode, or a Music-category video,
+    // or a lyrics match actually found in the background. A vlog must never show
+    // the card, so non-music videos get a one-shot background lyrics probe and
+    // the card only appears once that probe actually lands a match.
+    val categoryIsMusic = details?.category?.equals("Music", ignoreCase = true) == true
+    val showLyricsCard = state.isMusicMode || categoryIsMusic || lyricsSession.current != null
+    LaunchedEffect(item.id, state.isMusicMode, categoryIsMusic) {
+        if (state.isMusicMode || categoryIsMusic || isLiveStream) return@LaunchedEffect
+        if (lyricsSession.current != null || lyricsSession.loading) return@LaunchedEffect
+        lyricsSession.fetchAuto()
+    }
 
     val context = LocalContext.current
     var dominantColor by remember(item.id) { mutableStateOf(c.primaryContainer) }
@@ -376,7 +387,7 @@ fun PlayerScreen(
                     if (showDetails) {
                         VideoDetailsBlock(state, item, details, c, descriptionOpen, { descriptionOpen = !descriptionOpen }, isLiveStream)
                     }
-                    if (!isLiveStream) {
+                    if (!isLiveStream && showLyricsCard) {
                         MixLyricsCard(onOpen = { showLyrics = true })
                     }
                     val relatedWide = details?.related.orEmpty()
@@ -451,7 +462,7 @@ fun PlayerScreen(
                 contentPadding = PaddingValues(bottom = bottom + 32.dp),
             ) {
                 item(key = "info") { VideoDetailsBlock(state, item, details, c, descriptionOpen, { descriptionOpen = !descriptionOpen }, isLiveStream) }
-                if (!isLiveStream) {
+                if (!isLiveStream && showLyricsCard) {
                     item(key = "lyrics_card") { MixLyricsCard(onOpen = { showLyrics = true }) }
                 }
                 val related = details?.related.orEmpty()

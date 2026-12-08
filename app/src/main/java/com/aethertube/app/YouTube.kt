@@ -111,6 +111,9 @@ data class VideoDetails(
     val hdrQualities: List<Int> = emptyList(),
 
     val aspect: Float? = null,
+
+    /** YouTube category (e.g. "Music"); gates the Karaoke Lyrics card. */
+    val category: String? = null,
 )
 
 @Immutable
@@ -272,6 +275,7 @@ object YouTube {
                 ?: if (isLive) "Live" else null,
             qualities = StreamSelection.heights(info),
             hdrQualities = StreamSelection.hdrHeights(info),
+            category = info.category,
             aspect = (if (picked.usesSeparate) picked.video else picked.muxed)
                 ?.takeIf { it.width > 0 && it.height > 0 }?.let { it.width.toFloat() / it.height },
         )
@@ -459,6 +463,12 @@ object YouTube {
 
 object StreamCache {
     private const val MAX_AGE_MS = 4 * 60 * 60 * 1000L
+    /**
+     * Shorts must not trust long-lived cache entries: googlevideo URLs expire and
+     * a stale prefetched source can stall forever without erroring. Anything that
+     * ADOPTS a cached/prefetched StreamInfo for playback re-resolves past this age.
+     */
+    const val SHORT_FRESH_MS = 5 * 60 * 1000L
     private class Entry(val info: StreamInfo, val loadedAt: Long)
     private val entries = ConcurrentHashMap<String, Entry>()
 
@@ -471,8 +481,10 @@ object StreamCache {
 
     fun invalidateAll() = entries.clear()
 
-    fun get(id: String): StreamInfo? =
-        entries[id]?.takeIf { System.currentTimeMillis() - it.loadedAt < MAX_AGE_MS }?.info
+    fun get(id: String, maxAgeMs: Long = MAX_AGE_MS): StreamInfo? =
+        entries[id]?.takeIf { System.currentTimeMillis() - it.loadedAt < maxAgeMs }?.info
+
+    fun isFresh(id: String, maxAgeMs: Long): Boolean = get(id, maxAgeMs) != null
 
     
 
@@ -480,8 +492,8 @@ object StreamCache {
 
     private val inflight = ConcurrentHashMap<String, FutureTask<StreamInfo>>()
 
-    fun getOrLoad(id: String): StreamInfo {
-        get(id)?.let { return it }
+    fun getOrLoad(id: String, maxAgeMs: Long = MAX_AGE_MS): StreamInfo {
+        get(id, maxAgeMs)?.let { return it }
         val mine = FutureTask {
             try {
                 StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id)).also {

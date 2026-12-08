@@ -26,6 +26,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -553,8 +554,11 @@ fun ShortsScreen(
             val count = withContext(Dispatchers.IO) { fetchDislikeCount(currentId) }
             if (current?.id == currentId) dislikes = count
         }
+        // A prefetched/cached StreamInfo older than a few minutes carries expired
+        // googlevideo URLs; re-resolve it instead of trusting it for playback.
+        val wasFresh = withContext(Dispatchers.IO) { StreamCache.isFresh(currentId, StreamCache.SHORT_FRESH_MS) }
         val loaded = withContext(Dispatchers.IO) {
-            runCatching { StreamCache.getOrLoad(currentId) }.getOrNull()
+            runCatching { StreamCache.getOrLoad(currentId, StreamCache.SHORT_FRESH_MS) }.getOrNull()
         }
         info = loaded
         if (loaded == null) {
@@ -563,7 +567,8 @@ fun ShortsScreen(
             return@LaunchedEffect
         }
         likeCount = loaded.likeCount
-        val source = preload.take(currentId) ?: shortsSource(context, loaded, currentId)
+        val source = (if (wasFresh) preload.take(currentId) else null)
+            ?: shortsSource(context, loaded, currentId)
         if (source == null) {
             loading = false
             playError = "This Short has no playable stream."
@@ -606,6 +611,46 @@ fun ShortsScreen(
         }
     }
 
+    // Buffering watchdog: a Short must never spin forever. If the player sits in
+    // STATE_BUFFERING for ~8s the stream has stalled — invalidate the cache,
+    // re-resolve FRESH StreamInfo, rebuild the source and prepare again. Auto-retry
+    // once; a second stall surfaces the error/Retry UI instead of a dead spinner.
+    var stallAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(currentId) { stallAttempt = 0 }
+    LaunchedEffect(currentId, buffering, stallAttempt) {
+        if (!buffering || currentId == null || playError != null) return@LaunchedEffect
+        kotlinx.coroutines.delay(8_000)
+        if (!buffering || playError != null) return@LaunchedEffect
+        if (exo.playbackState != Player.STATE_BUFFERING) return@LaunchedEffect
+        if (currentId != exo.currentMediaItem?.mediaId) return@LaunchedEffect
+        if (stallAttempt >= 1) {
+            loading = false
+            playError = "This Short is taking too long to load. Tap retry."
+            return@LaunchedEffect
+        }
+        stallAttempt++
+        StreamCache.invalidate(currentId)
+        val fresh = withContext(Dispatchers.IO) {
+            runCatching { StreamCache.getOrLoad(currentId, StreamCache.SHORT_FRESH_MS) }.getOrNull()
+        }
+        if (currentId != exo.currentMediaItem?.mediaId) return@LaunchedEffect
+        if (fresh == null) {
+            loading = false
+            playError = "Couldn't load this Short."
+            return@LaunchedEffect
+        }
+        info = fresh
+        val source = shortsSource(context, fresh, currentId)
+        if (source == null) {
+            loading = false
+            playError = "This Short has no playable stream."
+            return@LaunchedEffect
+        }
+        exo.setMediaSource(source)
+        exo.prepare()
+        exo.play()
+    }
+
     LaunchedEffect(muted) { exo.volume = if (muted) 0f else 1f }
 
     fun requireSignIn(): Boolean {
@@ -626,7 +671,7 @@ fun ShortsScreen(
 
     val shortsPad = with(androidx.compose.ui.platform.LocalDensity.current) {
         val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-        if (isMixWide() && cfg.screenWidthDp > 512) ((cfg.screenWidthDp - 480) / 2).dp else 0.dp
+        if (isMixWide()) ((cfg.screenWidthDp - 480) / 2).dp else 0.dp
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1442,15 +1487,27 @@ private fun ShortsVideo(player: ExoPlayer, modifier: Modifier = Modifier) {
         onDispose { player.removeListener(listener) }
     }
 
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
         val ratio = if (video.width > 0 && video.height > 0) {
             video.width.toFloat() / video.height
         } else {
             9f / 16f
         }
         val containerRatio = if (maxHeight.value > 0f) maxWidth / maxHeight else ratio
-        val videoWidth = if (ratio >= containerRatio) maxWidth else maxHeight * ratio
-        val videoHeight = if (ratio >= containerRatio) maxWidth / ratio else maxHeight
+        // Phones: the Short fills the screen edge-to-edge (cover + crop), like
+        // YouTube/TikTok — no pillarbox gaps. Tablets (>= 600dp) keep the centred
+        // letterboxed fit.
+        val cover = !isMixWide()
+        val videoWidth = if (ratio >= containerRatio) {
+            if (cover) maxHeight * ratio else maxWidth
+        } else {
+            if (cover) maxWidth else maxHeight * ratio
+        }
+        val videoHeight = if (ratio >= containerRatio) {
+            if (cover) maxHeight else maxWidth / ratio
+        } else {
+            if (cover) maxWidth / ratio else maxHeight
+        }
         AndroidView(
             factory = { context ->
 

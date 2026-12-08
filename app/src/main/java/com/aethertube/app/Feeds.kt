@@ -51,19 +51,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 
 @Stable
 class FeedState(
     private val scope: CoroutineScope,
-    
-
-
-
-
     private val freshOnRefresh: Boolean = false,
+    /** When set, the last loaded first page is cached to disk and painted instantly on cold start. */
+    private val cacheKey: String? = null,
+    private val cacheDir: File? = null,
     private val loader: suspend (next: String?) -> FeedPage,
 ) {
     var videos by mutableStateOf<List<VideoItem>>(emptyList())
@@ -88,6 +90,23 @@ class FeedState(
     private var job: Job? = null
     val hasMore get() = next != null
 
+    init {
+        // Warm paint: show the last loaded home feed from disk the moment the
+        // app opens, then refresh from the network in the background. The user
+        // sees content immediately instead of a spinner.
+        val key = cacheKey
+        val dir = cacheDir
+        if (key != null && dir != null) {
+            runCatching { readFeedCache(dir, key) }.getOrNull()?.let { cached ->
+                if (cached.videos.isNotEmpty()) {
+                    videos = cached.videos
+                    shorts = cached.shorts
+                    scope.launch { refresh() }
+                }
+            }
+        }
+    }
+
     fun ensureLoaded() { if (!loaded && !loading) refresh() }
 
     fun refresh() {
@@ -104,6 +123,15 @@ class FeedState(
                     next = it.next
                     generation++
                     if (freshOnRefresh) it.videos.forEach { v -> shown += v.id }
+                    val key = cacheKey
+                    val dir = cacheDir
+                    if (key != null && dir != null) {
+                        val snapVids = videos
+                        val snapShorts = shorts
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { writeFeedCache(dir, key, snapVids, snapShorts) }
+                        }
+                    }
                 }
                 .onFailure { error = friendly(it) }
             loading = false
@@ -168,9 +196,9 @@ class FeedState(
 
 
 @Stable
-class LibraryData(scope: CoroutineScope) {
+class LibraryData(scope: CoroutineScope, filesDir: File? = null) {
 
-    val home = FeedState(scope, freshOnRefresh = true) { InnerTube.homeFeed(it) }
+    val home = FeedState(scope, freshOnRefresh = true, cacheKey = "home", cacheDir = filesDir) { InnerTube.homeFeed(it) }
     val subscriptions = FeedState(scope) {
         // Signed out: serve the on-device subscriptions imported from a
         // Takeout CSV (#45) instead of failing with "signed out".
@@ -407,4 +435,72 @@ fun ShortsShelf(shorts: List<VideoItem>, onOpenShort: (VideoItem) -> Unit) {
             }
         }
     }
+}
+
+
+/** Disk cache of the last loaded feed page: instant warm paint on the next cold start. */
+private fun feedCacheFile(dir: File, key: String): File = File(dir, "feed_cache_$key.json")
+
+private fun VideoItem.toCacheJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("t", title)
+    .put("ch", channel)
+    .put("chUrl", channelUrl.orEmpty())
+    .put("th", thumbnail.orEmpty())
+    .put("av", avatar.orEmpty())
+    .put("dur", durationSec)
+    .put("views", views)
+    .put("up", uploaded.orEmpty())
+    .put("short", isShort)
+    .put("live", isLive)
+
+private fun cacheItem(o: JSONObject): VideoItem = VideoItem(
+    id = o.getString("id"),
+    title = o.getString("t"),
+    channel = o.getString("ch"),
+    channelUrl = o.optString("chUrl").ifEmpty { null },
+    thumbnail = o.optString("th").ifEmpty { null },
+    avatar = o.optString("av").ifEmpty { null },
+    durationSec = o.optLong("dur"),
+    views = o.optLong("views"),
+    uploaded = o.optString("up").ifEmpty { null },
+    isShort = o.optBoolean("short"),
+    isLive = o.optBoolean("live"),
+)
+
+private fun writeFeedCache(dir: File, key: String, videos: List<VideoItem>, shorts: List<VideoItem>) {
+    if (videos.isEmpty()) return
+    val arr = JSONArray()
+    videos.take(120).forEach { arr.put(it.toCacheJson()) }
+    val sarr = JSONArray()
+    shorts.take(30).forEach { sarr.put(it.toCacheJson()) }
+    val root = JSONObject().put("videos", arr).put("shorts", sarr)
+    val file = feedCacheFile(dir, key)
+    val tmp = File(dir, file.name + ".tmp")
+    tmp.writeText(root.toString())
+    if (!tmp.renameTo(file)) {
+        file.writeText(root.toString())
+        tmp.delete()
+    }
+}
+
+private class CachedFeed(val videos: List<VideoItem>, val shorts: List<VideoItem>)
+
+private fun readFeedCache(dir: File, key: String): CachedFeed? {
+    val file = feedCacheFile(dir, key)
+    if (!file.exists()) return null
+    val root = JSONObject(file.readText())
+    val vids = ArrayList<VideoItem>()
+    val varr = root.optJSONArray("videos") ?: return null
+    for (i in 0 until varr.length()) {
+        val o = varr.optJSONObject(i) ?: continue
+        runCatching { vids.add(cacheItem(o)) }
+    }
+    val shorts = ArrayList<VideoItem>()
+    val sarr = root.optJSONArray("shorts")
+    if (sarr != null) for (i in 0 until sarr.length()) {
+        val o = sarr.optJSONObject(i) ?: continue
+        runCatching { shorts.add(cacheItem(o)) }
+    }
+    return CachedFeed(vids, shorts)
 }

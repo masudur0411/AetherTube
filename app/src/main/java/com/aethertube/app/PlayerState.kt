@@ -405,6 +405,10 @@ class PlayerState(private val scope: CoroutineScope) {
         }
         loadJob?.cancel()
         loadJob = scope.launch {
+            // Comments load in parallel with the stream extraction, so the
+            // comments sheet is ready the moment it is opened and the video
+            // itself is never delayed by them.
+            scope.launch { comments.load(item.id) }
             runCatching { YouTube.details(item.id) }
                 .onSuccess { d ->
                     Log.i("AetherTubeTime", "details +${android.os.SystemClock.elapsedRealtime() - openedAt}ms")
@@ -414,11 +418,11 @@ class PlayerState(private val scope: CoroutineScope) {
                     if (!aspectFromFrames) d.aspect?.let { videoAspect = it }
 
 
-                    comments.load(item.id)
                     known[item.id] = d.item
                     d.related.forEach { known[it.id] = it }
                     if (!d.playable) error = "No playable stream was found for this video."
                     else if (startPlayback) startPlayback(d.item)
+
 
                     scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                         val dislikes = fetchDislikeCount(item.id)
@@ -430,8 +434,6 @@ class PlayerState(private val scope: CoroutineScope) {
                 .onFailure {
                     Log.w(TAG, "details failed for ${item.id}", it)
                     error = YouTube.friendlyError(it)
-
-                    comments.load(item.id)
                 }
             loading = false
         }

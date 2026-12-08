@@ -92,6 +92,51 @@ import kotlin.math.roundToInt
 
 val LocalChannelOpener = staticCompositionLocalOf<(String) -> Unit> { {} }
 
+enum class ChannelSort(val label: String) {
+    LATEST("Latest"),
+    POPULAR("Popular"),
+    OLDEST("Oldest"),
+}
+
+@Composable
+private fun ChannelSortChips(
+    selected: ChannelSort,
+    onSelect: (ChannelSort) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = isDarkTheme()
+    val isAmoled = ThemeSettings.mode == "amoled"
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(ChannelSort.entries) { s ->
+            val isSelected = s == selected
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        if (isSelected) (if (isDark || isAmoled) Color.White else Color.Black)
+                        else (if (isDark || isAmoled) Mix.Chip else Color(0xFFF0F0F0))
+                    )
+                    .pressable(pressedScale = 0.94f) { onSelect(s) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    s.label,
+                    color = if (isSelected) (if (isDark || isAmoled) Color.Black else Color.White)
+                    else (if (isDark || isAmoled) Color.White else Color(0xFF0F0F0F)),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                )
+            }
+        }
+    }
+}
+
 enum class ChannelTab(val label: String) {
     Home("Home"),
     Videos("Videos"),
@@ -151,6 +196,12 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
         private set
     var videos by mutableStateOf<List<VideoItem>>(emptyList())
         private set
+    var sort by mutableStateOf(ChannelSort.LATEST)
+        private set
+    // Unsorted page order as it arrives from the Videos tab; the visible list is
+    // re-derived from it whenever the sort changes.
+    private var rawVideos: List<VideoItem> = emptyList()
+    var sortPaging = false
     var loading by mutableStateOf(true)
         private set
     var error by mutableStateOf<String?>(null)
@@ -242,7 +293,8 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
                     }
                     runCatching { YouTube.channelVideos(d, null) }
                         .onSuccess { p ->
-                            videos = p.videos
+                            rawVideos = p.videos
+                            videos = applySort(rawVideos)
                             next = p.next
                             p.channelHeader?.let { d = d.withHeader(it) }
                             details = d
@@ -356,16 +408,54 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
     fun loadMore() {
         val d = details ?: return
         val page = next ?: return
-        if (loading) return
+        if (loading || sortPaging) return
         loading = true
         scope.launch {
             runCatching { YouTube.channelVideos(d, page) }
                 .onSuccess { p ->
-                    val seen = videos.mapTo(HashSet()) { it.id }
-                    videos = videos + p.videos.filter { seen.add(it.id) }
+                    val seen = rawVideos.mapTo(HashSet()) { it.id }
+                    rawVideos = rawVideos + p.videos.filter { seen.add(it.id) }
+                    videos = applySort(rawVideos)
                     next = p.next
                 }
             loading = false
+        }
+    }
+
+    private fun applySort(list: List<VideoItem>): List<VideoItem> = when (sort) {
+        ChannelSort.LATEST -> list
+        ChannelSort.POPULAR -> list.sortedByDescending { it.views }
+        ChannelSort.OLDEST -> list.asReversed()
+    }
+
+    /**
+     * Latest keeps the endpoint's default order. Popular and Oldest re-sort what
+     * is loaded and keep paginating in the background (capped) so the whole
+     * channel is really sorted, not just the first page. The choice lives on the
+     * channel page, not app-wide.
+     */
+    fun selectSort(s: ChannelSort) {
+        if (s == sort) return
+        sort = s
+        videos = applySort(rawVideos)
+        val d = details ?: return
+        if (s == ChannelSort.LATEST || sortPaging || next == null) return
+        sortPaging = true
+        scope.launch {
+            var page: String? = next
+            var pages = 0
+            while (page != null && pages < 12 && s == sort) {
+                val res = runCatching { YouTube.channelVideos(d, page) }.getOrNull() ?: break
+                val seen = rawVideos.mapTo(HashSet()) { it.id }
+                val fresh = res.videos.filter { seen.add(it.id) }
+                next = res.next
+                if (fresh.isEmpty()) break
+                rawVideos = rawVideos + fresh
+                videos = applySort(rawVideos)
+                page = res.next
+                pages++
+            }
+            sortPaging = false
         }
     }
 
@@ -574,10 +664,13 @@ fun ChannelScreen(
                             }
                         }
                         ChannelTab.Videos -> {
+                            item(key = "sort_chips") {
+                                ChannelSortChips(state.sort, onSelect = { state.selectSort(it) }, modifier = Modifier.then(contentMod))
+                            }
                             items(state.videos, key = { it.id }) { video ->
                                 MixVideoRow(video, onClick = { onOpen(video) }, modifier = Modifier.animateItem().then(contentMod))
                             }
-                            if (state.loading || state.hasMore) item {
+                            if (state.loading || state.hasMore || state.sortPaging) item {
                                 Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) {
                                     CircularProgressIndicator(color = c.primary, strokeWidth = 4.dp, modifier = Modifier.size(32.dp))
                                 }
