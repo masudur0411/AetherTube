@@ -86,15 +86,14 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    • Music home is now BitChord's — its shelves, cards and lyrics
-      engine (BitChord by Kushagra Singh, GPL-3.0). The player screen
-      keeps its current skin for now; BitChord's canvas player
-      arrives in 0.0.13.
-    • My List fixed: saved videos actually show up, and the button
-      tells the truth.
-    • Subscribe now agrees everywhere, every channel has its
-      notification bell (All / Personalised / Silent / None), and
-      tablet Shorts show the video again.
+    • Launch crash fixed — for real this time. 0.0.12 and 0.0.13
+      crashed on opening on some devices; the cause was found (the
+      new notification system) and it has been removed.
+    • Everything else from 0.0.12 is in: BitChord music home, the
+      fixed My List, subscribe that agrees everywhere, tablet
+      Shorts fixed.
+    • Channel notification bells are temporarily removed in this
+      version and will return.
 """.trimIndent().trimIndent()
 
 /**

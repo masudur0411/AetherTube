@@ -13,8 +13,8 @@ android {
         applicationId = "com.aethertube.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.0.13"
+        versionCode = 14
+        versionName = "0.0.14"
     }
 
     signingConfigs {
@@ -144,7 +144,6 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("com.google.guava:guava:33.3.1-android")
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
 
     testImplementation("junit:junit:4.13.2")

@@ -57,9 +57,6 @@ object Subs {
             feedDirty = true
             return null
         }
-        // The notification permission is asked in context, on the first
-        // subscribe, never at first launch.
-        Notifs.onSubscribed()
         return after
     }
 

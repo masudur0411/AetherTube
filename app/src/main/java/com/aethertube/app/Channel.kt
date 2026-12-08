@@ -993,52 +993,6 @@ private fun ChannelSubscribeBar(
                 fontSize = 13.5.sp,
             )
         }
-        // The bell beside Subscribe: hidden until subscribed, as on YouTube.
-        // Tapping it opens the level picker; the icon shows the chosen level
-        // and the background check honours it.
-        if (subscribed) {
-            var picker by remember(channelId) { mutableStateOf(false) }
-            var level by remember(channelId) { mutableStateOf(Notifs.level(channelId)) }
-            Box {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(c.secondaryContainer)
-                        .pressable { picker = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        when (level) {
-                            Notifs.ALL -> Icons.Rounded.Notifications
-                            Notifs.PERSONALISED -> Icons.Rounded.NotificationsActive
-                            Notifs.SILENT -> Icons.Rounded.NotificationsOff
-                            else -> Icons.Rounded.NotificationsPaused
-                        },
-                        contentDescription = "Notification level",
-                        tint = c.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                DropdownMenu(expanded = picker, onDismissRequest = { picker = false }) {
-                    listOf(
-                        "All" to Notifs.ALL,
-                        "Personalised" to Notifs.PERSONALISED,
-                        "Silent" to Notifs.SILENT,
-                        "None" to Notifs.NONE,
-                    ).forEach { (label, value) ->
-                        DropdownMenuItem(
-                            text = { Text(if (level == value) "\u2713 $label" else label) },
-                            onClick = {
-                                level = value
-                                Notifs.setLevel(channelId, value)
-                                picker = false
-                            },
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
