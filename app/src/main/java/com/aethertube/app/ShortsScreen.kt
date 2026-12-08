@@ -136,6 +136,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import kotlin.math.absoluteValue
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.scale
 
 
 @Stable
@@ -671,7 +673,13 @@ fun ShortsScreen(
 
     val shortsPad = with(androidx.compose.ui.platform.LocalDensity.current) {
         val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-        if (isMixWide()) ((cfg.screenWidthDp - 480) / 2).dp else 0.dp
+        if (isMixWide()) {
+            // Fit the Short into the largest 9:16 area the screen height allows
+            // and pad the leftover sides. The old fixed 480dp strip wasted most
+            // of a tablet's width on black bars.
+            val target = cfg.screenHeightDp * 9f / 16f
+            ((cfg.screenWidthDp - target) / 2f).coerceAtLeast(0f).dp
+        } else 0.dp
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -707,6 +715,20 @@ fun ShortsScreen(
                     if (TvMode.isTv && index == page && feed.videos.isNotEmpty()) {
                         runCatching { pageFocus.requestFocus() }
                     }
+                }
+                // Ambient backdrop on wide screens: the Short's own art, blurred,
+                // fills the black side bars instead of leaving dead space.
+                if (isMixWide()) {
+                    AsyncImage(
+                        model = item.thumbnail ?: feedThumbnailUrl(item.id),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scale(1.45f)
+                            .blur(46.dp),
+                    )
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
                 }
                 val backdrop = rememberLayerBackdrop()
                 val glass = glassSpec(

@@ -227,17 +227,10 @@ fun PlayerScreen(
     LaunchedEffect(item.id, showLyrics) {
         if (showLyrics && lyricsSession.current == null && !lyricsSession.loading) lyricsSession.fetchAuto()
     }
-    // Karaoke Lyrics card is MUSIC ONLY: Music mode, or a Music-category video,
-    // or a lyrics match actually found in the background. A vlog must never show
-    // the card, so non-music videos get a one-shot background lyrics probe and
-    // the card only appears once that probe actually lands a match.
-    val categoryIsMusic = details?.category?.equals("Music", ignoreCase = true) == true
-    val showLyricsCard = state.isMusicMode || categoryIsMusic || lyricsSession.current != null
-    LaunchedEffect(item.id, state.isMusicMode, categoryIsMusic) {
-        if (state.isMusicMode || categoryIsMusic || isLiveStream) return@LaunchedEffect
-        if (lyricsSession.current != null || lyricsSession.loading) return@LaunchedEffect
-        lyricsSession.fetchAuto()
-    }
+    // Karaoke Lyrics card is MUSIC MODE ONLY. A vlog, review or gameplay video
+    // never shows the card and never runs a background lyrics probe; inside
+    // Music mode the card, karaoke and SYNC behave exactly as before.
+    val showLyricsCard = state.isMusicMode
 
     val context = LocalContext.current
     var dominantColor by remember(item.id) { mutableStateOf(c.primaryContainer) }

@@ -86,16 +86,14 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    • Fixed: the Subscribe bar is always visible on channel pages, signed out too (tapping it starts sign-in, never a crash).
-    • Home filter chips now stay sticky under the logo bar; the full header returns at the top.
-    • Top 10 today is region-aware and pulled from Trending, videos only.
-    • The bottom pill bar never moves anymore: the mini player docks above it and lists pad under it.
-    • Shorts recover from buffering on their own (fresh stream re-resolve + auto retry), with a Retry card if it still fails.
-    • Shorts fill the screen edge-to-edge on phones; tablets keep the centred view.
-    • Channel Videos tab: sort by Latest, Popular or Oldest.
-    • Karaoke lyrics card now appears on music videos only.
-    • Performance: home paints your last feed instantly on launch; player video first, comments load in parallel.
-    • What's new: release notes are shown once after each update.
+    • My List button works properly now — tick, message, and a sign-in prompt when needed.
+    • Every video row has a ⋮ menu button (long-press still works).
+    • Filter chips stay pinned while scrolling.
+    • Lyrics card only in Music — never on normal videos.
+    • Shorts fill the tablet screen with an ambient backdrop.
+    • Top 10 today is truly Trending — no years-old videos.
+    • Videos and Music start much faster after a tap.
+    • Home shows the Shorts row reliably.
 """.trimIndent().trimIndent()
 
 /**

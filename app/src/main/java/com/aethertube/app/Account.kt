@@ -2066,6 +2066,19 @@ object InnerTube {
         Unit
     }
 
+    /** True when [videoId] is already in the signed-in account's Watch Later list. */
+    suspend fun isInWatchLater(videoId: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = post("browse", JSONObject().put("browseId", "WL"))
+            var found = false
+            root.walk { _, obj ->
+                if (found) return@walk
+                if (obj.optString("videoId") == videoId) found = true
+            }
+            found
+        }.getOrDefault(false)
+    }
+
 
     class WatchSession(val videoId: String, val watchtimeUrl: String, val cpn: String)
 

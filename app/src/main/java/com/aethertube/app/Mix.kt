@@ -45,6 +45,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.MoreVert
+import android.widget.Toast
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.remember
 
 /**
  * Mix design system: a Netflix x YouTube look. Fixed palette, cards on a
@@ -193,15 +204,41 @@ fun MixVideoRow(
                 )
             }
         }
-        trailing?.invoke()
+        if (trailing != null) trailing() else MixOverflowButton(video)
+    }
+}
+
+/** Small overflow button that opens the same video menu as the row's long-press. */
+@Composable
+private fun MixOverflowButton(video: VideoItem) {
+    val c = MaterialTheme.colorScheme
+    val menu = LocalVideoMenu.current
+    Box(
+        Modifier
+            .size(40.dp)
+            .pressable { menu(video) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Rounded.MoreVert, "More options", tint = c.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 
 /** Home FEATURED hero: full-width poster card, bottom gradient, Play + My List. */
 @Composable
-fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit) {
+fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit, onSignIn: () -> Unit = {}) {
     val menu = LocalVideoMenu.current
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var inList by remember(video.id) { mutableStateOf(false) }
+    LaunchedEffect(video.id) {
+        if (!Account.signedIn) {
+            inList = false
+            return@LaunchedEffect
+        }
+        inList = withContext(Dispatchers.IO) {
+            runCatching { InnerTube.isInWatchLater(video.id) }.getOrDefault(false)
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Box(
             Modifier
@@ -260,16 +297,42 @@ fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit) {
                     Row(
                         Modifier
                             .pressable {
-                                scope.launch { runCatching { InnerTube.setInWatchLater(video.id, true) } }
+                                if (!Account.signedIn) {
+                                    onSignIn()
+                                    return@pressable
+                                }
+                                val add = !inList
+                                inList = add
+                                scope.launch {
+                                    runCatching { InnerTube.setInWatchLater(video.id, add) }
+                                        .onSuccess {
+                                            Toast.makeText(
+                                                context,
+                                                if (add) "Saved to My List" else "Removed from My List",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        .onFailure { inList = !add }
+                                }
                             }
                             .clip(RoundedCornerShape(9.dp))
                             .background(Mix.Chip)
                             .padding(horizontal = 13.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(
+                            if (inList) Icons.Rounded.Check else Icons.Rounded.Add,
+                            null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
                         Spacer(Modifier.width(4.dp))
-                        Text("My List", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(
+                            if (inList) "In My List" else "My List",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                        )
                     }
                 }
             }

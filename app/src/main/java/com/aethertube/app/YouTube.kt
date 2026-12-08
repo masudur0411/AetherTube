@@ -43,6 +43,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import kotlin.math.abs
+import android.util.Log
 
 @Immutable
 data class VideoItem(
@@ -64,6 +65,18 @@ data class VideoItem(
 
 /** A Short for display purposes: flagged, or short enough to only be one. */
 fun VideoItem.looksShort(): Boolean = isShort || durationSec in 1..61
+
+/** True when the item's relative upload date is clearly older than [days] days. */
+fun VideoItem.olderThanDays(days: Int): Boolean {
+    val u = uploaded?.lowercase() ?: return false
+    val n = Regex("(\\d+)").find(u)?.groupValues?.get(1)?.toIntOrNull() ?: return false
+    return when {
+        "month" in u || "year" in u -> true
+        "week" in u -> n * 7 > days
+        "day" in u -> n > days
+        else -> false
+    }
+}
 
 
 fun VideoItem.channelId(): String? =
@@ -492,35 +505,57 @@ object StreamCache {
 
     private val inflight = ConcurrentHashMap<String, FutureTask<StreamInfo>>()
 
+    /** Extract once and keep the cache bookkeeping in one place. */
+    private fun extractAndStore(id: String): StreamInfo {
+        fun store(info: StreamInfo, ms: Long) {
+            Log.i("StreamCache", "extraction $id took ${ms} ms")
+            entries[id] = Entry(info, System.currentTimeMillis())
+            Net.noteMediaHost(StreamSelection.pick(info).let { p -> (p.video ?: p.muxed)?.content })
+            CaptionTracks.put(id, CaptionTracks.fromStreamInfo(info))
+            if (info.subtitles.isEmpty()) runCatching { CaptionTracks.load(id) }
+        }
+        return try {
+            val t0 = System.currentTimeMillis()
+            StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id)).also { store(it, System.currentTimeMillis() - t0) }
+        } catch (t: Throwable) {
+            if (t is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException) {
+                entries.remove(id)
+                val t1 = System.currentTimeMillis()
+                StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id)).also { store(it, System.currentTimeMillis() - t1) }
+            } else throw t
+        }
+    }
+
     fun getOrLoad(id: String, maxAgeMs: Long = MAX_AGE_MS): StreamInfo {
         get(id, maxAgeMs)?.let { return it }
-        val mine = FutureTask {
-            try {
-                StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id)).also {
-                    entries[id] = Entry(it, System.currentTimeMillis())
-                    Net.noteMediaHost(StreamSelection.pick(it).let { p -> (p.video ?: p.muxed)?.content })
-                    CaptionTracks.put(id, CaptionTracks.fromStreamInfo(it))
-                    if (it.subtitles.isEmpty()) runCatching { CaptionTracks.load(id) }
-                }
-            } catch (t: Throwable) {
-                if (t is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException) {
-
-                    entries.remove(id)
-                    StreamInfo.getInfo(ServiceList.YouTube, YouTube.watchUrl(id)).also {
-                        entries[id] = Entry(it, System.currentTimeMillis())
-                        Net.noteMediaHost(StreamSelection.pick(it).let { p -> (p.video ?: p.muxed)?.content })
-                        CaptionTracks.put(id, CaptionTracks.fromStreamInfo(it))
-                        if (it.subtitles.isEmpty()) runCatching { CaptionTracks.load(id) }
-                    }
-                } else throw t
-            }
-        }
+        val mine = FutureTask { extractAndStore(id) }
         val running = inflight.putIfAbsent(id, mine)
         val task = running ?: mine.also { it.run() }
         try {
             // Never wait forever on a wedged extraction (#49/#52/#43): a stuck
             // load must surface as a retryable error, not an endless spinner.
-            return task.get(45, java.util.concurrent.TimeUnit.SECONDS)
+            // The first attempt gets a short window; if it is still grinding
+            // (usually a fresh BotGuard run), switch strategy: one retry with
+            // cached PoTokens only, still inside the overall ~45s envelope.
+            return try {
+                task.get(13, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (e: java.util.concurrent.TimeoutException) {
+                if (running == null) { task.cancel(true); inflight.remove(id, mine) }
+                Log.w("StreamCache", "extraction slow for $id after 13s; retrying with cached PoTokens")
+                AetherPoTokenProvider.cachedOnly = true
+                try {
+                    val fresh = FutureTask { extractAndStore(id) }
+                    val running2 = inflight.putIfAbsent(id, fresh)
+                    val task2 = running2 ?: fresh.also { it.run() }
+                    try {
+                        task2.get(30, java.util.concurrent.TimeUnit.SECONDS)
+                    } finally {
+                        if (running2 == null) inflight.remove(id, fresh)
+                    }
+                } finally {
+                    AetherPoTokenProvider.cachedOnly = false
+                }
+            }
         } catch (e: java.util.concurrent.TimeoutException) {
             if (running == null) { task.cancel(true); inflight.remove(id, mine) }
             throw java.io.IOException("Loading timed out. Check your connection and try again.", e)

@@ -89,6 +89,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 
 
 
@@ -221,12 +223,32 @@ fun HomeScreen(
             HomeFilter.Live -> lib.home.videos.filter { it.isLive }
         }
     }
+    // Warm the first few Home videos so tapping the hero or a top row never
+    // waits on a fresh extraction.
+    LaunchedEffect(lib.home.videos) {
+        lib.home.videos.filter { !it.isShort && !it.isLive }.take(5).forEach { StreamCache.prefetch(it.id) }
+    }
+    // Shorts shelf fallback: when the home feed itself carries no Shorts, load
+    // the Shorts feed once for the row instead of hiding it outright.
+    var shortsFallback by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    LaunchedEffect(lib.home.loading, PrivacyPrefs.hideShorts) {
+        if (PrivacyPrefs.hideShorts || lib.home.shorts.isNotEmpty() || shortsFallback.isNotEmpty()) return@LaunchedEffect
+        if (lib.home.loading) return@LaunchedEffect
+        val fresh = withContext(Dispatchers.IO) { runCatching { InnerTube.shorts(null, HashSet()) }.getOrNull() }
+        if (fresh != null) shortsFallback = fresh.videos
+    }
+    // Pin the filter chips: the header collapses above them but the chips stay
+    // stuck to the top while the list scrolls, YouTube-style.
+    var chipsPx by remember { mutableIntStateOf(0) }
     CollapsingHeaderLayout(
         resetKey = scrollToTop to (lib.home.generation to activeFilter),
+        pinnedPx = chipsPx,
         header = {
             Column(Modifier.fillMaxWidth()) {
                 ScreenHeader(title = "AetherTube", brandMark = true) { HeaderActions(onSearch, onAccount) }
-                HomeFilterChips(selected = activeFilter, onSelect = { activeFilter = it })
+                Box(Modifier.onSizeChanged { chipsPx = it.height }) {
+                    HomeFilterChips(selected = activeFilter, onSelect = { activeFilter = it })
+                }
             }
         },
     ) { top ->
@@ -266,24 +288,39 @@ fun HomeScreen(
                             !it.isLive && !it.isShort && !it.thumbnail.isNullOrBlank()
                         }
                         item(key = "mix_featured") {
-                            if (hero != null) MixFeaturedHero(hero, onOpen = onOpen)
+                            if (hero != null) MixFeaturedHero(hero, onOpen = onOpen, onSignIn = onSignIn)
                         }
                         if (!PrivacyPrefs.hideShorts) {
                             item(key = "mix_shorts") {
-                                if (lib.home.shorts.isNotEmpty()) MixShortsRow(lib.home.shorts, onOpenShorts)
+                                val shorts = if (lib.home.shorts.isNotEmpty()) lib.home.shorts else shortsFallback
+                                if (shorts.isNotEmpty()) MixShortsRow(shorts, onOpenShorts)
                             }
                         }
                         item(key = "mix_top10") {
+                            // Top 10 today comes ONLY from the trending feed: if it is
+                            // empty, retry it once in the background; if it stays empty
+                            // the row hides entirely. The old home-feed fallback served
+                            // unrelated old uploads. Items older than 30 days (when the
+                            // upload date is known) are filtered out too.
                             val heroId = hero?.id
-                            val fromTrending = lib.trending.videos
-                                .filter { !it.isLive && !it.isShort && it.id != heroId }
-                                .distinctBy { it.id }
-                                .take(10)
-                            val top10 = if (fromTrending.size >= 3) fromTrending else lib.home.videos
-                                .filter { !it.isLive && !it.isShort && it.views > 0 && it.id != heroId }
-                                .sortedByDescending { it.views }
-                                .take(10)
-                            if (top10.size >= 3) MixTop10Row(top10, onOpen)
+                            var top10Retry by remember { mutableIntStateOf(0) }
+                            var top10 by remember { mutableStateOf<List<VideoItem>?>(null) }
+                            LaunchedEffect(lib.trending.generation, lib.trending.videos.size, top10Retry) {
+                                val pool = lib.trending.videos
+                                if (pool.isEmpty()) {
+                                    if (top10Retry < 1 && !lib.trending.loading) {
+                                        top10Retry++
+                                        lib.trending.refresh()
+                                    }
+                                    return@LaunchedEffect
+                                }
+                                top10 = pool
+                                    .filter { !it.isLive && !it.isShort && it.id != heroId && !it.olderThanDays(30) }
+                                    .distinctBy { it.id }
+                                    .take(10)
+                            }
+                            val row = top10
+                            if (row != null && row.size >= 3) MixTop10Row(row, onOpen)
                         }
                         item(key = "mix_continue") {
                             val cw = mixContinueVideos()
