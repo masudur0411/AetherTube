@@ -6,7 +6,7 @@
 
 **A lightweight YouTube client with a Liquid Glass UI — no ads, just videos.**
 
-![Version](https://img.shields.io/badge/Version-0.0.7-red?style=for-the-badge) ![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white) ![License](https://img.shields.io/badge/License-GPL--3.0-3b82f6?style=for-the-badge&logo=gnu&logoColor=white) ![Package](https://img.shields.io/badge/Package-com.aethertube.app-lightgrey?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-0.0.11-red?style=for-the-badge) ![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white) ![License](https://img.shields.io/badge/License-GPL--3.0-3b82f6?style=for-the-badge&logo=gnu&logoColor=white) ![Package](https://img.shields.io/badge/Package-com.aethertube.app-lightgrey?style=for-the-badge)
 
 [Releases](https://github.com/masudur0411/AetherTube/releases) • [Features](#features) • [How it works](#how-it-works) • [Install](#install) • [Permissions](#permissions) • [Privacy](#privacy) • [Build](#build-from-source) • [Disclaimer](#disclaimer) • [Credits](#credits--license)
 
@@ -174,6 +174,7 @@ AetherTube is an open-source project created for **educational and research purp
 AetherTube is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
 
 - **Based on [YTXTube](https://github.com/Koustubh12345/YTXTube) by Koustubh12345** (GPL-3.0).
+- **Music system powered by [BitChord](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh** (GPL-3.0).
 - **Rebrand, karaoke lyrics system, features and releases by Masud.**
 
 Community:
