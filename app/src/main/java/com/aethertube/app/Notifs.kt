@@ -97,23 +97,27 @@ object Notifs {
 
     /** A few times a day, unmetered networks only, battery friendly. */
     fun schedule(context: Context) {
-        val req = PeriodicWorkRequestBuilder<UploadCheckWorker>(4, TimeUnit.HOURS)
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.UNMETERED)
-                    .setRequiresBatteryNotLow(true)
-                    .build()
-            )
-            .build()
-        WorkManager.getInstance(context)
-            .enqueueUniquePeriodicWork(WORK_CHECK, ExistingPeriodicWorkPolicy.KEEP, req)
+        runCatching {
+            val req = PeriodicWorkRequestBuilder<UploadCheckWorker>(4, TimeUnit.HOURS)
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.UNMETERED)
+                        .setRequiresBatteryNotLow(true)
+                        .build()
+                )
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniquePeriodicWork(WORK_CHECK, ExistingPeriodicWorkPolicy.KEEP, req)
+        }
     }
 
     /** Manual check (Settings → Notifications → Check now). */
     fun checkNow(context: Context) {
-        val req = OneTimeWorkRequestBuilder<UploadCheckWorker>().build()
-        WorkManager.getInstance(context)
-            .enqueueUniqueWork("$WORK_CHECK-now", ExistingWorkPolicy.REPLACE, req)
+        runCatching {
+            val req = OneTimeWorkRequestBuilder<UploadCheckWorker>().build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork("$WORK_CHECK-now", ExistingWorkPolicy.REPLACE, req)
+        }
     }
 
     internal suspend fun check(context: Context) = withContext(Dispatchers.IO) {

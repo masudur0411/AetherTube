@@ -363,7 +363,10 @@ fun MusicScreen(
                     }
                     else -> {
 val feed = remember(state.shelves, state.recentPlays, state.likedTracks) {
-                            buildBitchordMusicFeed(state.shelves, state.recentPlays, state.likedTracks)
+                            // A bad stored feed value must degrade to an empty
+                            // home page, never crash first composition.
+                            runCatching { buildBitchordMusicFeed(state.shelves, state.recentPlays, state.likedTracks) }
+                                .getOrElse { BitchordMusicFeed(emptyList(), null, emptyMap(), emptyMap(), emptyMap()) }
                         }
                         LazyColumn(
                             state = listState,

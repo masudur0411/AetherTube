@@ -19,6 +19,7 @@ class AetherTubeApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReport.install(this)
         appContext = applicationContext
         TvMode.init(this)
         LanguageSettings.init(this)
@@ -27,7 +28,9 @@ class AetherTubeApplication : Application(), ImageLoaderFactory {
         NetworkSpeed.init(this)
         PlaybackBandwidth.init(this)
         NewPipe.init(NewPipeDownloader.instance)
-        Notifs.init(this)
+        // The v0.0.12 launch crash showed nothing on the startup path may be
+        // able to throw: a failure here degrades, it never kills the launch.
+        runCatching { Notifs.init(this) }
 
 
         val poTokenGenerator = PoTokenGenerator()
