@@ -86,9 +86,15 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    • Music is rebuilt on BitChord's system — its player, its queue, and lyrics that pick the proper source.
-    • My List is real now: everything you save lives under Library → My List, with a My List row on Home too.
-    • Channel names are back on video cards, Top 10 today is back, and the mini player no longer covers your videos.
+    • Music home is now BitChord's — its shelves, cards and lyrics
+      engine (BitChord by Kushagra Singh, GPL-3.0). The player screen
+      keeps its current skin for now; BitChord's canvas player
+      arrives in 0.0.13.
+    • My List fixed: saved videos actually show up, and the button
+      tells the truth.
+    • Subscribe now agrees everywhere, every channel has its
+      notification bell (All / Personalised / Silent / None), and
+      tablet Shorts show the video again.
 """.trimIndent().trimIndent()
 
 /**
