@@ -399,7 +399,7 @@ class PlayerState(private val scope: CoroutineScope) {
         if (Account.signedIn) {
             scope.launch {
                 runCatching { InnerTube.videoState(item.id) }
-                    .onSuccess { if (current?.id == item.id) { accountState = it; originalLike = it.like } }
+                    .onSuccess { if (current?.id == item.id) { accountState = it; originalLike = it.like; Subs.seed(it.channelId, it.subscribed) } }
                     .onFailure { Log.w(TAG, "account state for ${item.id}", it) }
             }
         }
@@ -635,7 +635,7 @@ class PlayerState(private val scope: CoroutineScope) {
         if (!Account.signedIn) return
         scope.launch {
             runCatching { InnerTube.videoState(item.id) }
-                .onSuccess { if (current?.id == item.id) { accountState = it; originalLike = it.like } }
+                .onSuccess { if (current?.id == item.id) { accountState = it; originalLike = it.like; Subs.seed(it.channelId, it.subscribed) } }
                 .onFailure { Log.w(TAG, "account state for ${item.id}", it) }
         }
     }
@@ -707,11 +707,16 @@ class PlayerState(private val scope: CoroutineScope) {
         val channelId = before.channelId
             ?: details?.item?.channelUrl?.substringAfter("/channel/", "")?.takeIf { it.startsWith("UC") }
             ?: return
-        val subscribe = before.subscribed != true
-        accountState = before.copy(subscribed = subscribe, channelId = channelId)
+        // ONE shared state: the player pill, the channel bar and the
+        // Subscriptions feed all read and write Subs, so every surface agrees.
+        val subscribe = (Subs.known(channelId) ?: before.subscribed) != true
         scope.launch {
-            runCatching { InnerTube.setSubscribed(channelId, subscribe) }
-                .onFailure { accountState = before; actionMessage = "Couldn't update your subscription." }
+            val now = Subs.toggle(channelId)
+            if (now == null) {
+                actionMessage = "Couldn't update your subscription."
+            } else {
+                accountState = before.copy(subscribed = now, channelId = channelId)
+            }
         }
     }
 

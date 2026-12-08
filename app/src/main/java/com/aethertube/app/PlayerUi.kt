@@ -2324,8 +2324,10 @@ private fun VideoDetailsBlock(
                     }
                 }
             }
-            state.accountState?.subscribed?.let { subscribed ->
-                SubscribeButton(subscribed, onClick = state::toggleSubscribe)
+            state.accountState?.let { acct ->
+                // One shared subscription state: the shared answer wins when
+                // the player response's parse disagrees with a newer read.
+                SubscribeButton(Subs.known(acct.channelId) ?: acct.subscribed ?: false, onClick = state::toggleSubscribe)
             }
         }
         PlayerActions(state)

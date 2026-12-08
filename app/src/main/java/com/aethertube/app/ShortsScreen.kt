@@ -788,12 +788,17 @@ fun ShortsScreen(
                     // Everything the glass samples lives in this layer. The buttons are drawn
                     // outside it so a backdrop can never contain the surface that samples it.
                     Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-                    if (index == page && playError == null) {
+                    // The video branch follows the page PLAYBACK targets
+                    // (pager.targetPage), not the settled page: audio starts the
+                    // moment the swipe commits, so the picture must too.
+                    if (index == targetPage && playError == null) {
 
 
-                        ShortsVideo(exo, Modifier.fillMaxSize())
                         // Poster until this Short's first frame renders —
                         // the swipe feels instant instead of flashing black.
+                        // The video surface itself is NOT composed here: it is
+                        // drawn above this recorded layer, so a backdrop layer
+                        // (or the ambient blur behind it) can never cover it.
                         if (renderedId != item.id) {
                             AsyncImage(
                                 model = item.thumbnail ?: feedThumbnailUrl(item.id),
@@ -844,6 +849,14 @@ fun ShortsScreen(
                                 ),
                         )
                     }
+                    }
+
+                    // THE VIDEO SURFACE, its own layer above everything: the
+                    // ambient blur and the glass-sampled backdrop can never cover
+                    // it. If the surface fails to attach the black box below is
+                    // what shows, never the blurred backdrop.
+                    if (index == targetPage && playError == null) {
+                        ShortsVideo(exo, Modifier.fillMaxSize())
                     }
 
                     var is2xSpeed by remember { mutableStateOf(false) }

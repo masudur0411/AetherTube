@@ -11,6 +11,11 @@ import kotlinx.coroutines.withContext
  * ("My List"). The Home hero button, the Library section and the My List
  * screen all read this state, so saving or removing a video updates every
  * surface at once, with no app restart.
+ *
+ * The read goes through the Watch Later PLAYLIST page (VLWL), the same
+ * route the Library's own Watch later card uses: a plain WL browse comes
+ * back empty on many real accounts, so it is not a source of truth. A
+ * failed load is visible (error state) and retryable, never a silent blank.
  */
 object MyList {
     var videos by mutableStateOf<List<VideoItem>>(emptyList())
@@ -20,6 +25,9 @@ object MyList {
     var loading by mutableStateOf(false)
         private set
     var loadingMore by mutableStateOf(false)
+        private set
+    /** True when the last read failed; surfaces show an error with Retry. */
+    var error by mutableStateOf(false)
         private set
     var next by mutableStateOf<String?>(null)
         private set
@@ -31,13 +39,26 @@ object MyList {
         if (!Account.signedIn || loaded || loading) return
         loading = true
         runCatching {
-            val page = InnerTube.watchLater(null)
+            val page = InnerTube.playlist("WL", null)
             videos = page.videos.distinctBy { it.id }
             ids = videos.map { it.id }.toSet()
             next = page.next
             loaded = true
-        }
+            error = false
+        }.onFailure { error = true }
         loading = false
+    }
+
+    /** Reads the list again after a failed or stale load. */
+    suspend fun retry() {
+        error = false
+        loaded = false
+        loading = false
+        loadingMore = false
+        next = null
+        videos = emptyList()
+        ids = emptySet()
+        ensureLoaded()
     }
 
     /** Re-reads the list from the server (pull to refresh, sign-in). */
@@ -53,7 +74,7 @@ object MyList {
         if (loadingMore) return
         loadingMore = true
         runCatching {
-            val page = InnerTube.watchLater(token)
+            val page = InnerTube.playlist("WL", token)
             videos = (videos + page.videos).distinctBy { it.id }
             ids = videos.map { it.id }.toSet()
             next = page.next
@@ -66,6 +87,7 @@ object MyList {
         videos = listOf(video) + videos.filterNot { it.id == video.id }
         ids = videos.map { it.id }.toSet()
         loaded = true
+        error = false
     }
 
     /** Dropped from the menu or the hero: it leaves every surface at once. */
@@ -87,5 +109,6 @@ object MyList {
         loaded = false
         loading = false
         loadingMore = false
+        error = false
     }
 }

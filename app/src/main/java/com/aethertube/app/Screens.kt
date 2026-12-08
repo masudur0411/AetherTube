@@ -196,6 +196,14 @@ fun HomeScreen(
         if (lib.home.videos.isEmpty()) lib.home.ensureLoaded()
         if (signedIn && lib.channels.isEmpty()) lib.loadChannels()
         if (signedIn) MyList.ensureLoaded() else MyList.reset()
+        // The shared subscription cache starts clean on every sign-in/out;
+        // each surface reads the server through Subs.ensure from there.
+        Subs.reset()
+    }
+    // A retry clears the error and unloads the list, which re-fires this
+    // effect and reads the list again.
+    LaunchedEffect(signedIn, MyList.error, MyList.loaded) {
+        if (signedIn) MyList.ensureLoaded()
     }
     LaunchedEffect(activeFilter) {
         if (activeFilter == HomeFilter.Subscribed && lib.channels.isEmpty()) {
@@ -439,6 +447,15 @@ fun SubscriptionsScreen(
             LocalSubscriptions.load()
             selectedChannelId = null
             if (LocalSubscriptions.channels.isNotEmpty()) lib.subscriptions.ensureLoaded()
+        }
+    }
+    // A subscribe/unsubscribe anywhere marks the feed dirty: this screen
+    // reloads it at once, so the new channel appears without an app restart.
+    LaunchedEffect(Subs.feedDirty) {
+        if (Subs.feedDirty) {
+            lib.subscriptions.refresh()
+            lib.loadChannels()
+            Subs.feedSeen()
         }
     }
     LaunchedEffect(scrollToTop) { selectedChannelId = null }
@@ -720,7 +737,7 @@ fun LibraryScreen(
     val signedIn = Account.signedIn
     val scope = rememberCoroutineScope()
     var historyQuery by remember { mutableStateOf("") }
-    LaunchedEffect(signedIn) {
+    LaunchedEffect(signedIn, MyList.error, MyList.loaded) {
         WatchHistory.load()
         LocalPlaylists.load()
         if (signedIn) {
@@ -815,8 +832,14 @@ fun LibraryScreen(
             // MY LIST: the account's Watch Later, one source of truth with the
             // Home hero and the Home row (MyList state).
             item(key = "myListHeader") {
+                // The WHOLE heading row opens the My List screen, signed in or
+                // out, loaded or empty, so the list is reachable even when the
+                // read has failed or comes back empty.
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 9.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (signedIn) Modifier.pressable { onOpenMyList() } else Modifier)
+                        .padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -841,6 +864,18 @@ fun LibraryScreen(
             }
             item(key = "myListBody") {
                 when {
+                    signedIn && MyList.error -> Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "My List couldn't load.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextLink("Retry") { scope.launch { MyList.retry() } }
+                    }
                     MyList.loaded && MyList.videos.isEmpty() -> Text(
                         "Nothing here yet — tap + My List on any video.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1260,7 +1295,8 @@ fun MyListScreen(
     onOpen: (VideoItem) -> Unit,
     onSignIn: () -> Unit = {},
 ) {
-    LaunchedEffect(Account.signedIn) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Account.signedIn, MyList.error, MyList.loaded) {
         if (Account.signedIn) MyList.ensureLoaded() else MyList.reset()
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -1283,6 +1319,14 @@ fun MyListScreen(
                         "My List",
                         "Sign in with Google to see videos you saved.",
                         action = { PillButton("Sign in with Google", onSignIn) },
+                    )
+                }
+                MyList.error -> Box(Modifier.padding(top = top)) {
+                    EmptyState(
+                        Icons.Rounded.VideoLibrary,
+                        "My List couldn't load",
+                        "Check your connection and try again.",
+                        action = { PillButton("Retry", { scope.launch { MyList.retry() } }) },
                     )
                 }
                 MyList.loaded && MyList.videos.isEmpty() -> Box(Modifier.padding(top = top)) {

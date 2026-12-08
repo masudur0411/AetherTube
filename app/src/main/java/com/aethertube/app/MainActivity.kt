@@ -883,13 +883,14 @@ fun AetherTubeApp() {
             SettingsScreen(
                 onBack = { openSettings = false },
                 onSignIn = { signingIn = true },
-                onSignedOut = { lib.reset(); lib.home.refresh(); player.refreshAccountState() },
+                onSignedOut = { lib.reset(); lib.home.refresh(); player.refreshAccountState(); Subs.reset() },
                 onAccountSwitched = {
                     scope.launch {
                         appFlipRotation.animateTo(90f, tween(240, easing = androidx.compose.animation.core.FastOutLinearInEasing))
                         lib.reset()
                         lib.home.refresh()
                         player.refreshAccountState()
+                        Subs.reset()
                         appFlipRotation.snapTo(-90f)
                         appFlipRotation.animateTo(0f, tween(300, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
                     }

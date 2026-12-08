@@ -27,6 +27,7 @@ class AetherTubeApplication : Application(), ImageLoaderFactory {
         NetworkSpeed.init(this)
         PlaybackBandwidth.init(this)
         NewPipe.init(NewPipeDownloader.instance)
+        Notifs.init(this)
 
 
         val poTokenGenerator = PoTokenGenerator()

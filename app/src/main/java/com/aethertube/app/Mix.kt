@@ -247,21 +247,20 @@ fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit, onSignIn: () 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var remoteInList by remember(video.id) { mutableStateOf(false) }
-    LaunchedEffect(video.id, Account.signedIn, MyList.loaded) {
+    // The hero's truth rule: saved when the SERVER says so OR when the shared
+    // My List says so. An empty or stale local list can never override a
+    // positive server answer, and any add or remove anywhere re-reads the
+    // server, so no surface stays stale.
+    LaunchedEffect(video.id, Account.signedIn, MyList.ids) {
         if (!Account.signedIn) {
             remoteInList = false
             return@LaunchedEffect
         }
-        if (!MyList.loaded) {
-            remoteInList = withContext(Dispatchers.IO) {
-                runCatching { InnerTube.isInWatchLater(video.id) }.getOrDefault(false)
-            }
+        remoteInList = withContext(Dispatchers.IO) {
+            runCatching { InnerTube.isInWatchLater(video.id) }.getOrDefault(remoteInList)
         }
     }
-    // One source of truth: once My List is loaded the hero reads it, so a
-    // removal anywhere (menu, My List screen) flips the hero back without a
-    // restart; before it loads, the live Watch Later check answers.
-    val inList = if (MyList.loaded) video.id in MyList.ids else remoteInList
+    val inList = remoteInList || video.id in MyList.ids
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Box(
             Modifier

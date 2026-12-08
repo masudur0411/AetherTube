@@ -82,6 +82,8 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
@@ -223,6 +225,36 @@ fun SettingsScreen(
                         subtitle = I18n.t("storage_sub", "See phone storage & clear AetherTube cache"),
                         onClick = { activeFloatingSection = SettingsFloatingSection.STORAGE_USAGE },
                         tint = Color(0xFF5AD19A),
+                    )
+                }
+
+                SettingsSectionHeader(I18n.t("notifications", "Notifications"))
+                SettingsCard {
+                    var notifOn by remember { mutableStateOf(Notifs.enabled) }
+                    SettingsRow(
+                        icon = Icons.Rounded.Notifications,
+                        title = I18n.t("notif_master", "New upload notifications"),
+                        subtitle = I18n.t(
+                            "notif_master_sub",
+                            "A few times a day for subscribed channels; silent by default",
+                        ),
+                        tint = Color(0xFF5A9AD1),
+                        trailing = {
+                            androidx.compose.material3.Switch(
+                                checked = notifOn,
+                                onCheckedChange = {
+                                    notifOn = it
+                                    Notifs.enabled = it
+                                },
+                            )
+                        },
+                    )
+                    SettingsRow(
+                        icon = Icons.Rounded.Refresh,
+                        title = I18n.t("notif_check_now", "Check for new uploads now"),
+                        subtitle = I18n.t("notif_check_sub", "Runs the background check right away"),
+                        onClick = { Notifs.checkNow(context) },
+                        tint = Color(0xFF5A9AD1),
                     )
                 }
 

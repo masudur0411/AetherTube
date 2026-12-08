@@ -45,7 +45,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.NotificationsPaused
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -283,7 +288,11 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
                 .onSuccess { base ->
                     var d = base
                     details = d
-                    if (Account.signedIn) launch { subscribed = runCatching { InnerTube.channelSubscribed(d.id) }.getOrNull() }
+                    if (Account.signedIn) launch {
+                        val st = runCatching { InnerTube.channelSubscribed(d.id) }.getOrNull()
+                        subscribed = st
+                        Subs.seed(d.id, st)
+                    }
                     launch {
                         home = runCatching { InnerTube.channelHome(d.id) }.getOrNull()
                         activeTab = visibleTabs().firstOrNull() ?: ChannelTab.Videos
@@ -462,11 +471,18 @@ class ChannelState(val url: String, private val scope: CoroutineScope) {
     fun toggleSubscribe(onError: (String) -> Unit, onSignInNeeded: () -> Unit = {}) {
         val id = details?.id ?: return
         if (!Account.signedIn) { onSignInNeeded(); return }
-        val before = subscribed ?: false
+        // ONE shared state: the shared answer wins over this page's own parse,
+        // so the player pill and this bar can never disagree again.
+        val before = Subs.known(id) ?: subscribed ?: false
         subscribed = !before
         scope.launch {
-            runCatching { InnerTube.setSubscribed(id, !before) }
-                .onFailure { subscribed = before; onError("Couldn't update your subscription.") }
+            val now = Subs.toggle(id)
+            if (now == null) {
+                subscribed = before
+                onError("Couldn't update your subscription.")
+            } else {
+                subscribed = now
+            }
         }
     }
 }
@@ -946,16 +962,6 @@ private fun ChannelHero(
 }
 
 /** Bell preference per channel, stored locally (no server notification API). */
-private object ChannelBellPrefs {
-    fun get(ctx: android.content.Context, id: String): Boolean =
-        ctx.getSharedPreferences("channel_bells", android.content.Context.MODE_PRIVATE).getBoolean(id, true)
-
-    fun set(ctx: android.content.Context, id: String, on: Boolean) {
-        ctx.getSharedPreferences("channel_bells", android.content.Context.MODE_PRIVATE)
-            .edit().putBoolean(id, on).apply()
-    }
-}
-
 /** Full-width red Subscribe bar + bell button (Mix). */
 @Composable
 private fun ChannelSubscribeBar(
@@ -965,8 +971,6 @@ private fun ChannelSubscribeBar(
     modifier: Modifier = Modifier,
 ) {
     val c = MaterialTheme.colorScheme
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var bellOn by remember(channelId) { mutableStateOf(ChannelBellPrefs.get(context, channelId)) }
     Row(
         modifier
             .fillMaxWidth()
@@ -989,27 +993,51 @@ private fun ChannelSubscribeBar(
                 fontSize = 13.5.sp,
             )
         }
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(c.secondaryContainer)
-                .pressable(enabled = subscribed) {
-                    bellOn = !bellOn
-                    ChannelBellPrefs.set(context, channelId, bellOn)
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Rounded.NotificationsActive,
-                contentDescription = if (bellOn) "Notifications on" else "Notifications off",
-                tint = when {
-                    !subscribed -> c.onSurface.copy(alpha = 0.35f)
-                    bellOn -> c.onSecondaryContainer
-                    else -> c.onSecondaryContainer.copy(alpha = 0.4f)
-                },
-                modifier = Modifier.size(20.dp),
-            )
+        // The bell beside Subscribe: hidden until subscribed, as on YouTube.
+        // Tapping it opens the level picker; the icon shows the chosen level
+        // and the background check honours it.
+        if (subscribed) {
+            var picker by remember(channelId) { mutableStateOf(false) }
+            var level by remember(channelId) { mutableStateOf(Notifs.level(channelId)) }
+            Box {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(c.secondaryContainer)
+                        .pressable { picker = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        when (level) {
+                            Notifs.ALL -> Icons.Rounded.Notifications
+                            Notifs.PERSONALISED -> Icons.Rounded.NotificationsActive
+                            Notifs.SILENT -> Icons.Rounded.NotificationsOff
+                            else -> Icons.Rounded.NotificationsPaused
+                        },
+                        contentDescription = "Notification level",
+                        tint = c.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(expanded = picker, onDismissRequest = { picker = false }) {
+                    listOf(
+                        "All" to Notifs.ALL,
+                        "Personalised" to Notifs.PERSONALISED,
+                        "Silent" to Notifs.SILENT,
+                        "None" to Notifs.NONE,
+                    ).forEach { (label, value) ->
+                        DropdownMenuItem(
+                            text = { Text(if (level == value) "\u2713 $label" else label) },
+                            onClick = {
+                                level = value
+                                Notifs.setLevel(channelId, value)
+                                picker = false
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1493,8 +1521,10 @@ private fun SuggestedRow(cards: List<ChannelSuggestCard>, onMessage: (String) ->
 private fun InlineSubscribeButton(channelId: String, onMessage: (String) -> Unit) {
     var st by remember(channelId) { mutableStateOf<Boolean?>(null) }
     val scope = rememberCoroutineScope()
+    // ONE shared subscription state: reads and writes go through Subs, so
+    // this pill agrees with the channel bar and the player pill at once.
     LaunchedEffect(channelId) {
-        st = runCatching { InnerTube.channelSubscribed(channelId) }.getOrNull()
+        st = Subs.ensure(channelId)
     }
     val c = MaterialTheme.colorScheme
     val container by animateColorAsState(
@@ -1515,8 +1545,9 @@ private fun InlineSubscribeButton(channelId: String, onMessage: (String) -> Unit
                 val before = st ?: return@pressable
                 st = !before
                 scope.launch {
-                    runCatching { InnerTube.setSubscribed(channelId, !before) }
-                        .onFailure { st = before; onMessage("Couldn't update your subscription.") }
+                    val now = Subs.toggle(channelId)
+                    if (now == null) { st = before; onMessage("Couldn't update your subscription.") }
+                    else st = now
                 }
             }
             .padding(horizontal = 12.dp, vertical = 6.dp),
