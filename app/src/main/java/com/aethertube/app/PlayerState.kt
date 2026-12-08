@@ -304,6 +304,9 @@ class PlayerState(private val scope: CoroutineScope) {
     var musicQueue by mutableStateOf<List<VideoItem>>(emptyList())
         private set
 
+    /** Where the current music queue came from, shown as "Playing from <source>". */
+    var musicSource by mutableStateOf<String?>(null)
+
     fun open(item: VideoItem, expand: Boolean = true) {
         isMusicMode = false
         AudioOnly.set(false)
@@ -322,8 +325,9 @@ class PlayerState(private val scope: CoroutineScope) {
 
 
 
-    fun openMusicQueue(items: List<VideoItem>, index: Int, expand: Boolean = true) {
+    fun openMusicQueue(items: List<VideoItem>, index: Int, expand: Boolean = true, source: String? = null) {
         val item = items.getOrNull(index) ?: return
+        musicSource = source
         isMusicMode = true
         applyVideoTrack()
         musicQueue = items.drop(index + 1).filter { it.id != item.id }

@@ -86,14 +86,11 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    • Launch crash fixed — for real this time. 0.0.12 and 0.0.13
-      crashed on opening on some devices; the cause was found (the
-      new notification system) and it has been removed.
-    • Everything else from 0.0.12 is in: BitChord music home, the
-      fixed My List, subscribe that agrees everywhere, tablet
-      Shorts fixed.
-    • Channel notification bells are temporarily removed in this
-      version and will return.
+    The music player is now BitChord's — big artwork, a clean canvas, and controls that stay out of the way.
+    Full-screen lyrics: big lines that light up word by word, tinted by the artwork.
+    Lyrics find themselves and save with your downloads — no picking sources, no chips.
+    A one-line lyric preview sits right on the player; tap it to open the full lyrics.
+    Volume slider, queue and output device, all on the player.
 """.trimIndent().trimIndent()
 
 /**
