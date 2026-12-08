@@ -374,8 +374,8 @@ val feed = remember(state.shelves, state.recentPlays, state.likedTracks) {
 
                             bitchordShelves(
                                 shelves = feed.shelves,
-                                playingId = PlayerState.current?.id,
-                                isPlaying = PlayerState.isPlaying,
+                                playingId = null,
+                                isPlaying = false,
                                 onItemClick = { item, shelfTitle ->
                                     val tracks = feed.queues[shelfTitle] ?: emptyList()
                                     val direct = item.videoId?.let { feed.trackMap[it] }
@@ -402,7 +402,7 @@ val feed = remember(state.shelves, state.recentPlays, state.likedTracks) {
                                 onTopPickClick = { pick, _ ->
                                     val direct = pick.watch?.videoId?.let { feed.trackMap[it] }
                                     if (direct != null) {
-                                        onOpen(listOf(direct), 0)
+                                        onOpen(direct)
                                     } else {
                                         pick.browseId?.let { feed.options[it] }?.let { loadMix(it) }
                                     }
