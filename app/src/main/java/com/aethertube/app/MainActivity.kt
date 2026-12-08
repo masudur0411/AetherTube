@@ -278,6 +278,9 @@ private val NavHeight = 64.dp
 private val NavWidth = 368.dp
 private val NavLift = 10.dp
 private val MiniWidth = 368.dp
+/** The classic (non-liquid) mini: a draggable 16:9 video card, up to 200dp wide. */
+private val MiniCardWidth = 200.dp
+private val MiniCardHeight = MiniCardWidth * 9f / 16f
 private val MiniGap = 8.dp
 
 @Composable
@@ -294,6 +297,7 @@ fun AetherTubeApp() {
     var openChannel by remember { mutableStateOf<String?>(null) }
     var shortsEntry by remember { mutableStateOf<VideoItem?>(null) }
     var openAllSubscriptions by remember { mutableStateOf(false) }
+    var openMyList by remember { mutableStateOf(false) }
     var openSearch by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var isShortsCommentsOpen by remember { mutableStateOf(false) }
@@ -437,9 +441,14 @@ fun AetherTubeApp() {
     }
     LaunchedEffect(tab, openChannel, openPlaylist) { barHidden = false }
 
-    // Extra bottom room for the bar+mini stack; animated so content settles smoothly.
+    // Extra bottom room for the bar+mini stack; animated so content settles
+    // smoothly. The lift must match the mini style actually shown: the Liquid
+    // and music minis are a fixed 66dp pill, the classic mini is a 16:9 video
+    // card (~113dp tall), so a pill-sized lift let the classic card cover the
+    // last rows. With the right lift the last rows scroll fully clear of BOTH.
+    val miniCardHeight = if (player.isMusicMode || MiniPlayerSettings.useLiquidMiniPlayer) MiniHeight else MiniCardHeight
     val miniLift by animateDpAsState(
-        targetValue = if (hasMini) MiniHeight + MiniGap else 0.dp,
+        targetValue = if (hasMini) miniCardHeight + MiniGap else 0.dp,
         animationSpec = tween(200, easing = Motion.Emphasized),
         label = "miniLift",
     )
@@ -586,6 +595,7 @@ fun AetherTubeApp() {
     }
     BackHandler(enabled = !player.expanded && openSearch) { openSearch = false }
     BackHandler(enabled = !player.expanded && openPlaylist != null) { openPlaylist = null }
+    BackHandler(enabled = !player.expanded && openMyList) { openMyList = false }
     BackHandler(enabled = signingIn) { signingIn = false }
     BackHandler(enabled = !player.expanded && openChannel != null) { openChannel = null }
 
@@ -599,7 +609,8 @@ fun AetherTubeApp() {
 
     val canHandleRootBack = !player.expanded && !openSettings && !openAllSubscriptions &&
         tab == Tab.Home && openPlaylist == null && openChannel == null &&
-        !openSearch && !signingIn && !showFullscreen && shortsEntry == null && !updateState.visible
+        !openSearch && !signingIn && !showFullscreen && shortsEntry == null && !updateState.visible &&
+        !openMyList
     BackHandler(enabled = canHandleRootBack) {
         if (isVideoPlaying && pip.supported) {
             val entered = pip.enter(player.videoAspect.takeIf { it > 0 } ?: (16f / 9f))
@@ -756,6 +767,7 @@ fun AetherTubeApp() {
                         openChannel = url
                     },
                     onOpenAllSubscriptions = { openAllSubscriptions = true },
+                    onOpenMyList = { openMyList = true },
                     onSearch = { openSearch = true },
                     onSignIn = { signingIn = true }, onAccount = { openSettings = true },
                     scrollToTop = scrollToTop[Tab.Library] ?: 0,
@@ -805,6 +817,20 @@ fun AetherTubeApp() {
                     channelAvatarSeed = lib.channels.associate { it.id to it.avatar },
                 )
             }
+        }
+
+
+        AnimatedVisibility(
+            visible = openMyList,
+            enter = if (reduced) fadeIn(snap()) else slideInHorizontally(tween(340, easing = Motion.Emphasized)) { it } + fadeIn(tween(120)),
+            exit = if (reduced) fadeOut(snap()) else slideOutHorizontally(tween(300, easing = Motion.Emphasized)) { it } + fadeOut(tween(220)),
+        ) {
+            MyListScreen(
+                contentPadding,
+                onBack = { openMyList = false },
+                onOpen = player::open,
+                onSignIn = { signingIn = true },
+            )
         }
 
 
@@ -923,7 +949,7 @@ fun AetherTubeApp() {
                         ),
                 )
             } else {
-                val cardWidthPx = with(density) { 200.dp.toPx() }
+                val cardWidthPx = with(density) { MiniCardWidth.toPx() }
                 val screenW = constraints.maxWidth.toFloat()
                 val screenH = constraints.maxHeight.toFloat()
                 MiniPlayer(
@@ -934,7 +960,7 @@ fun AetherTubeApp() {
                         .align(Alignment.BottomEnd)
                         .offset { IntOffset(miniOffsetX.roundToInt(), miniOffsetY.roundToInt()) }
                         .padding(start = 16.dp, end = 16.dp, bottom = navTop + MiniGap)
-                        .widthIn(max = 200.dp)
+                        .widthIn(max = MiniCardWidth)
                         .pointerInput(Unit) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()

@@ -86,10 +86,9 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    • Every video card on Home now has a ⋮ menu button.
-    • Video cards show views and upload time under the title.
-    • Lyrics rebuilt on BitChord's engine: auto-fetch, original script, true word-by-word karaoke.
-    • Lyrics providers switch when tapped — and no more manual SYNC.
+    • Music is rebuilt on BitChord's system — its player, its queue, and lyrics that pick the proper source.
+    • My List is real now: everything you save lives under Library → My List, with a My List row on Home too.
+    • Channel names are back on video cards, Top 10 today is back, and the mini player no longer covers your videos.
 """.trimIndent().trimIndent()
 
 /**

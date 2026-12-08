@@ -108,6 +108,18 @@ fun MixWideCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modi
             )
             MixOverflowButton(video)
         }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ChannelAvatar(video.feedAvatar(), video.channel, size = 20)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                video.channel,
+                fontSize = 11.5.sp,
+                color = c.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.height(2.dp))
         Text(
             mixMetaLine(video),
@@ -234,16 +246,22 @@ fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit, onSignIn: () 
     val menu = LocalVideoMenu.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var inList by remember(video.id) { mutableStateOf(false) }
-    LaunchedEffect(video.id) {
+    var remoteInList by remember(video.id) { mutableStateOf(false) }
+    LaunchedEffect(video.id, Account.signedIn, MyList.loaded) {
         if (!Account.signedIn) {
-            inList = false
+            remoteInList = false
             return@LaunchedEffect
         }
-        inList = withContext(Dispatchers.IO) {
-            runCatching { InnerTube.isInWatchLater(video.id) }.getOrDefault(false)
+        if (!MyList.loaded) {
+            remoteInList = withContext(Dispatchers.IO) {
+                runCatching { InnerTube.isInWatchLater(video.id) }.getOrDefault(false)
+            }
         }
     }
+    // One source of truth: once My List is loaded the hero reads it, so a
+    // removal anywhere (menu, My List screen) flips the hero back without a
+    // restart; before it loads, the live Watch Later check answers.
+    val inList = if (MyList.loaded) video.id in MyList.ids else remoteInList
     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
         Box(
             Modifier
@@ -307,17 +325,20 @@ fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit, onSignIn: () 
                                     return@pressable
                                 }
                                 val add = !inList
-                                inList = add
                                 scope.launch {
                                     runCatching { InnerTube.setInWatchLater(video.id, add) }
                                         .onSuccess {
+                                            if (MyList.loaded) {
+                                                if (add) MyList.markAdded(video) else MyList.markRemoved(video.id)
+                                            } else {
+                                                remoteInList = add
+                                            }
                                             Toast.makeText(
                                                 context,
                                                 if (add) "Saved to My List" else "Removed from My List",
                                                 Toast.LENGTH_SHORT,
                                             ).show()
                                         }
-                                        .onFailure { inList = !add }
                                 }
                             }
                             .clip(RoundedCornerShape(9.dp))
@@ -340,6 +361,60 @@ fun MixFeaturedHero(video: VideoItem, onOpen: (VideoItem) -> Unit, onSignIn: () 
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** MY LIST card: thumbnail + title + channel, used on Home and in Library. */
+@Composable
+fun MixMyListCard(video: VideoItem, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .width(248.dp)
+            .prefetchOnPress(video.id)
+            .pressable(pressedScale = 0.97f, onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+            Thumbnail(video.thumbnail, Modifier.fillMaxSize(), radius = 0, videoId = video.id)
+            DurationPill(video.durationSec, Modifier.align(Alignment.BottomEnd).padding(6.dp), small = true, isLive = video.isLive)
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            video.title,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ChannelAvatar(video.feedAvatar(), video.channel, size = 20)
+            Spacer(Modifier.width(5.dp))
+            Text(
+                video.channel,
+                color = c.onSurfaceVariant,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** HOME row: My List, fed by the same Watch Later state as Library and the hero. */
+@Composable
+fun MixMyListRow(videos: List<VideoItem>, onOpen: (VideoItem) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        MixSectionTitle("My List")
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(videos, key = { "ml-${it.id}" }) { video ->
+                MixMyListCard(video) { onOpen(video) }
             }
         }
     }

@@ -1789,6 +1789,9 @@ object InnerTube {
     suspend fun history(next: String? = null) = browse("FEhistory", next)
     suspend fun playlist(id: String, next: String? = null) = browse("VL$id", next)
 
+    /** The signed-in account's Watch Later list ("My List"), in saved order. */
+    suspend fun watchLater(next: String? = null) = browse("WL", next)
+
 
     suspend fun channelAvatarUrl(channelId: String): String? = withContext(Dispatchers.IO) {
         val root = postAny("browse", JSONObject().put("browseId", channelId))

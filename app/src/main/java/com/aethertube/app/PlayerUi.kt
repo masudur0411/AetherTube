@@ -5,6 +5,9 @@ import com.aethertube.app.lyrics.LyricsDoc
 import com.aethertube.app.lyrics.LyricsPrefs
 import com.aethertube.app.lyrics.LyricsSession
 import com.aethertube.app.lyrics.LyricsSource
+import com.aethertube.app.musicui.MeshGradientBackground
+import com.aethertube.app.musicui.MeshPalette
+import com.aethertube.app.musicui.rememberArtworkColors
 
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.mutableFloatStateOf
@@ -1267,31 +1270,12 @@ fun BitChordMusicPlayer(
             .background(c.surface),
     ) {
 
-        AsyncImage(
-            model = highResMusicThumbnail(item.thumbnail) ?: sharpenFeedThumbnail(null, item.id),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .blur(72.dp)
-                .graphicsLayer {
-                    alpha = 0.42f
-                    scaleX = 1.35f
-                    scaleY = 1.35f
-                },
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            dominantColor.copy(alpha = 0.52f),
-                            c.surface.copy(alpha = 0.78f),
-                            c.surface,
-                        ),
-                    ),
-                ),
+        // BitChord's mesh-gradient Now Playing backdrop: four colour blobs
+        // sampled from the artwork, drifting on a track change and settling.
+        MeshGradientBackground(
+            palette = rememberArtworkColors(highResMusicThumbnail(item.thumbnail) ?: sharpenFeedThumbnail(null, item.id)),
+            modifier = Modifier.fillMaxSize(),
+            trackKey = item.id,
         )
         Column(
             modifier = Modifier

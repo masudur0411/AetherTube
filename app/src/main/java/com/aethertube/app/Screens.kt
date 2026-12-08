@@ -195,6 +195,7 @@ fun HomeScreen(
         lib.trending.ensureLoaded()
         if (lib.home.videos.isEmpty()) lib.home.ensureLoaded()
         if (signedIn && lib.channels.isEmpty()) lib.loadChannels()
+        if (signedIn) MyList.ensureLoaded() else MyList.reset()
     }
     LaunchedEffect(activeFilter) {
         if (activeFilter == HomeFilter.Subscribed && lib.channels.isEmpty()) {
@@ -300,8 +301,10 @@ fun HomeScreen(
                             // Top 10 today comes ONLY from the trending feed: if it is
                             // empty, retry it once in the background; if it stays empty
                             // the row hides entirely. The old home-feed fallback served
-                            // unrelated old uploads. Items older than 30 days (when the
-                            // upload date is known) are filtered out too.
+                            // unrelated old uploads. Trending's own order is the
+                            // freshness signal; only an absurdity guard is applied —
+                            // items older than 365 days (when the upload date is
+                            // known) are dropped, so month-old trending songs stay.
                             val heroId = hero?.id
                             var top10Retry by remember { mutableIntStateOf(0) }
                             var top10 by remember { mutableStateOf<List<VideoItem>?>(null) }
@@ -315,7 +318,7 @@ fun HomeScreen(
                                     return@LaunchedEffect
                                 }
                                 top10 = pool
-                                    .filter { !it.isLive && !it.isShort && it.id != heroId && !it.olderThanDays(30) }
+                                    .filter { !it.isLive && !it.isShort && it.id != heroId && !it.olderThanDays(365) }
                                     .distinctBy { it.id }
                                     .take(10)
                             }
@@ -325,6 +328,11 @@ fun HomeScreen(
                         item(key = "mix_continue") {
                             val cw = mixContinueVideos()
                             if (cw.isNotEmpty()) MixContinueRow(cw, onOpen)
+                        }
+                        item(key = "mix_mylist") {
+                            if (Account.signedIn && MyList.loaded && MyList.videos.isNotEmpty()) {
+                                MixMyListRow(MyList.videos.take(20), onOpen)
+                            }
                         }
                     }
                 },
@@ -702,6 +710,7 @@ fun LibraryScreen(
     onOpenPlaylist: (PlaylistRef) -> Unit,
     onOpenChannel: (String) -> Unit = {},
     onOpenAllSubscriptions: () -> Unit = {},
+    onOpenMyList: () -> Unit = {},
     onSearch: () -> Unit,
     onSignIn: () -> Unit,
     onAccount: () -> Unit,
@@ -709,14 +718,18 @@ fun LibraryScreen(
     onOpenShorts: (VideoItem) -> Unit = {},
 ) {
     val signedIn = Account.signedIn
+    val scope = rememberCoroutineScope()
     var historyQuery by remember { mutableStateOf("") }
     LaunchedEffect(signedIn) {
         WatchHistory.load()
         LocalPlaylists.load()
         if (signedIn) {
             lib.history.ensureLoaded()
+            MyList.ensureLoaded()
             if (lib.playlists.isEmpty()) lib.loadPlaylists()
             if (lib.channels.isEmpty()) lib.loadChannels()
+        } else {
+            MyList.reset()
         }
     }
     CollapsingHeaderLayout(
@@ -726,7 +739,10 @@ fun LibraryScreen(
         PullToRefresh(
             enabled = signedIn,
             refreshing = lib.history.refreshing,
-            onRefresh = { lib.history.refresh(); lib.loadPlaylists(); lib.loadChannels() },
+            onRefresh = {
+                lib.history.refresh(); lib.loadPlaylists(); lib.loadChannels()
+                scope.launch { MyList.refresh() }
+            },
             topPadding = top,
         ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -758,6 +774,26 @@ fun LibraryScreen(
                         }
                     }
                 }
+                item(key = "myListSignedOut") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.WatchLater, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "Sign in to see the videos you saved to My List.",
+                            modifier = Modifier.weight(1f),
+                            fontSize = 13.sp,
+                        )
+                        PillButton("Sign in", onSignIn)
+                    }
+                }
                 item {
                     EmptyState(
                         icon = Icons.Rounded.VideoLibrary,
@@ -776,6 +812,51 @@ fun LibraryScreen(
             val mergedHistory = (WatchHistory.videos + lib.history.videos).distinctBy { it.id }
                 .filter { v -> !PrivacyPrefs.hideHistory && (historyQuery.isBlank() || v.title.contains(historyQuery, ignoreCase = true) || v.channel.contains(historyQuery, ignoreCase = true)) }
             item(key = "profile_card") { LibraryProfileCard(onAccount) }
+            // MY LIST: the account's Watch Later, one source of truth with the
+            // Home hero and the Home row (MyList state).
+            item(key = "myListHeader") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "My List",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                        letterSpacing = (-0.1).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (MyList.loaded && MyList.videos.isNotEmpty()) {
+                        Text(
+                            "${MyList.videos.size}${if (MyList.next != null) "+" else ""}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(end = 6.dp),
+                        )
+                        TextLink("See all") { onOpenMyList() }
+                    }
+                }
+            }
+            item(key = "myListBody") {
+                when {
+                    MyList.loaded && MyList.videos.isEmpty() -> Text(
+                        "Nothing here yet — tap + My List on any video.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    )
+                    MyList.videos.isNotEmpty() -> LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(MyList.videos.take(12), key = { "mlc-" + it.id }) { video ->
+                            MixMyListCard(video) { onOpen(video) }
+                        }
+                    }
+                }
+            }
             if (!PrivacyPrefs.hideHistory) item(key = "historyTitle") {
                 MixSectionTitle(I18n.t("history", "History"))
             }
@@ -1168,6 +1249,58 @@ fun PlaylistScreen(
             FeedList(feed, contentPadding.withTop(top), onOpen, indicatorTop = top, channelAvatarSeed = avatarSeed)
         }
     }
+    }
+}
+
+/** MY LIST screen: the full Watch Later list, opened from Library "See all". */
+@Composable
+fun MyListScreen(
+    contentPadding: PaddingValues,
+    onBack: () -> Unit,
+    onOpen: (VideoItem) -> Unit,
+    onSignIn: () -> Unit = {},
+) {
+    LaunchedEffect(Account.signedIn) {
+        if (Account.signedIn) MyList.ensureLoaded() else MyList.reset()
+    }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        CollapsingHeaderLayout(
+            header = {
+                BackScreenHeader(onBack = onBack) {
+                    Text(
+                        "My List",
+                        modifier = Modifier.weight(1f),
+                        fontFamily = RoundedHeavy, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, letterSpacing = (-0.8).sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+        ) { top ->
+            when {
+                !Account.signedIn -> Box(Modifier.padding(top = top)) {
+                    EmptyState(
+                        Icons.Rounded.VideoLibrary,
+                        "My List",
+                        "Sign in with Google to see videos you saved.",
+                        action = { PillButton("Sign in with Google", onSignIn) },
+                    )
+                }
+                MyList.loaded && MyList.videos.isEmpty() -> Box(Modifier.padding(top = top)) {
+                    EmptyState(Icons.Rounded.VideoLibrary, "Nothing here yet", "Tap + My List on any video to save it here.")
+                }
+                else -> LazyColumn(
+                    contentPadding = contentPadding.withTop(top),
+                    modifier = Modifier.then(if (isMixWide()) Modifier.widthIn(max = 960.dp) else Modifier),
+                ) {
+                    items(MyList.videos, key = { "ml-" + it.id }) { video ->
+                        MixVideoRow(video, onClick = { onOpen(video) })
+                    }
+                    if (MyList.next != null) item(key = "ml-more") {
+                        LaunchedEffect(MyList.next) { MyList.loadMore() }
+                    }
+                }
+            }
+        }
     }
 }
 
