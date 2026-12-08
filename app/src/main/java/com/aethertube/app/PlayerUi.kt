@@ -1,5 +1,11 @@
 package com.aethertube.app
 
+import com.aethertube.app.lyrics.LyricLine
+import com.aethertube.app.lyrics.LyricsDoc
+import com.aethertube.app.lyrics.LyricsPrefs
+import com.aethertube.app.lyrics.LyricsSession
+import com.aethertube.app.lyrics.LyricsSource
+
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.unit.IntOffset
@@ -221,7 +227,7 @@ fun PlayerScreen(
 
     var showLyrics by remember(item.id) { mutableStateOf(false) }
     val lyricsSession = remember(item.id) {
-        LyricsProviders.sessionFor(item.id, item.title, item.channel, item.durationSec)
+        LyricsSession(item.id, item.title, item.channel, item.durationSec)
     }
     var lyricsEnglish by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(item.id, showLyrics) {
@@ -1240,7 +1246,7 @@ fun BitChordMusicPlayer(
     // it caches the winning provider's lyrics and remembers each source's
     // state for the "Choose lyrics provider" picker.
     val lyricsSession = remember(item.id) {
-        LyricsProviders.sessionFor(item.id, item.title, item.channel, item.durationSec)
+        LyricsSession(item.id, item.title, item.channel, item.durationSec)
     }
     var englishScript by remember(item.id) { mutableStateOf(false) }
 
@@ -1747,22 +1753,6 @@ private fun MusicLyricsPanel(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            session.current?.masterDurationSec?.let { master ->
-                if (session.durationSec > 0 &&
-                    kotlin.math.abs(master - session.durationSec) > 3
-                ) {
-                    Text(
-                        "Lyrics are from a ${master}s version — if lines run early/late, adjust SYNC.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                }
-            }
-            LyricsOffsetRow()
-            Spacer(Modifier.height(4.dp))
-
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     val doc = session.current
@@ -1788,7 +1778,7 @@ private fun MusicLyricsPanel(
                             // video edit runs ahead of the lyrics master gets
                             // a positive value. Seeking still targets the
                             // source's own stamp.
-                            positionMs = positionMs - LyricsPrefs.offsetMs,
+                            positionMs = positionMs,
                             durationMs = durationMs,
                             karaoke = LyricsPrefs.karaoke,
                             englishScript = englishScript,
@@ -1825,63 +1815,6 @@ private fun MusicLyricsPanel(
  * Positive delays the lyrics — the cure when one song's video edit still
  * differs from the lyrics master.
  */
-@Composable
-private fun LyricsOffsetRow() {
-    val c = MaterialTheme.colorScheme
-    val offset = LyricsPrefs.offsetMs
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "SYNC",
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-            color = c.onSurfaceVariant.copy(alpha = 0.65f),
-        )
-        Spacer(Modifier.weight(1f))
-        OffsetStepperButton(Icons.Rounded.Remove, "Lyrics 0.1s earlier") {
-            LyricsPrefs.updateOffset(offset - 100)
-        }
-        Text(
-            String.format("%+.1fs", offset / 1000f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (offset == 0) c.onSurfaceVariant else c.primary,
-            modifier = Modifier
-                .padding(horizontal = 8.dp)
-                .pressable(onClick = { if (offset != 0) LyricsPrefs.updateOffset(0) }),
-        )
-        OffsetStepperButton(Icons.Rounded.Add, "Lyrics 0.1s later") {
-            LyricsPrefs.updateOffset(offset + 100)
-        }
-    }
-}
-
-@Composable
-private fun OffsetStepperButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    onClick: () -> Unit,
-) {
-    val c = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .background(c.onSurface.copy(alpha = 0.06f))
-            .pressable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            tint = c.onSurfaceVariant,
-            modifier = Modifier.size(14.dp),
-        )
-    }
-}
 
 @Composable
 private fun BoxScope.ProviderPickerSheet(session: LyricsSession, onDismiss: () -> Unit) {
@@ -1916,29 +1849,22 @@ private fun BoxScope.ProviderPickerSheet(session: LyricsSession, onDismiss: () -
         }
         Spacer(Modifier.height(2.dp))
         Text(
-            "Tap a source to fetch lyrics from it only. Automatic picks the best one.",
+            "Tap any source to fetch lyrics from it alone and switch at once. Automatic picks the best one.",
             fontSize = 11.5.sp,
             color = c.onSurfaceVariant,
         )
         Spacer(Modifier.height(10.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            items(LyricsProviderName.entries) { provider ->
+            items(LyricsSource.offered) { provider ->
                 val state = session.states[provider] ?: LyricsSession.State.NOT_TRIED
-                val isCurrent = session.current?.provider == provider.label
-                val canFetch = state == LyricsSession.State.NOT_TRIED
+                val isCurrent = session.currentProvider == provider
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .then(
-                            if (canFetch) {
-                                Modifier.pressable(onClick = {
-                                    scope.launch { session.fetchProvider(provider) }
-                                })
-                            } else {
-                                Modifier
-                            },
-                        )
+                        .pressable(onClick = {
+                            scope.launch { session.fetchProvider(provider) }
+                        })
                         .padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1972,7 +1898,7 @@ private fun BoxScope.ProviderPickerSheet(session: LyricsSession, onDismiss: () -
                         when {
                             isCurrent -> "Current provider"
                             state == LyricsSession.State.LOADING -> "Fetching…"
-                            state == LyricsSession.State.FOUND -> "Found"
+                            state == LyricsSession.State.FOUND -> "Found — tap to switch"
                             state == LyricsSession.State.NOT_FOUND -> "Lyrics not found"
                             else -> "Tap to fetch"
                         },
@@ -2117,6 +2043,8 @@ private fun SyncedLyrics(
  * gave them, otherwise the line's span (its own end, the next line's start, or
  * four seconds) split across its words by length.
  */
+private data class TimedRun(val startMs: Long, val endMs: Long, val text: String)
+
 private fun karaokeWordRuns(line: LyricLine, nextLineMs: Long?, durationMs: Long): List<TimedRun>? {
     if (line.timeMs < 0) return null
     line.words.takeIf { it.isNotEmpty() }?.let { words ->

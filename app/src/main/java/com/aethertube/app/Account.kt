@@ -125,34 +125,6 @@ data class FeedPage(
 )
 
 
-@Immutable
-data class LyricWord(val startMs: Long, val endMs: Long, val text: String)
-
-@Immutable
-data class LyricLine(
-    val timeMs: Long,
-    val text: String,
-    /** Word-level timings; empty for a line-synced or plain line. */
-    val words: List<LyricWord> = emptyList(),
-    /** The line's own end, where the source states one. */
-    val sungUntilMs: Long? = null,
-) {
-    val isWordSynced: Boolean get() = words.isNotEmpty()
-    val isGap: Boolean get() = text.isEmpty()
-}
-
-
-@Immutable
-data class LyricsDoc(
-    val lines: List<LyricLine>,
-    val provider: String? = null,
-    /** Whole seconds of the version the provider's metadata served, when it reports one. */
-    val masterDurationSec: Int? = null,
-) {
-    val synced: Boolean get() = lines.any { it.timeMs >= 0 }
-    val wordSynced: Boolean get() = lines.any { it.isWordSynced }
-    val plain: String get() = lines.joinToString("\n") { it.text }
-}
 
 @Immutable
 data class ChannelHeaderMeta(val handle: String?, val subscribers: Long, val videoCount: Long, val verified: Boolean = false)
@@ -987,101 +959,7 @@ object InnerTube {
 
 
 
-    suspend fun musicLyrics(
-        videoId: String,
-        title: String,
-        artist: String,
-        durationSec: Long = 0L,
-    ): LyricsDoc? = withContext(Dispatchers.IO) {
-        LyricsProviders.sessionFor(videoId, title, artist, durationSec)
-            .also { it.fetchAuto() }
-            .current
-    }
 
-    /**
-     * YouTube Music lyrics for [videoId]: the video's own Lyrics tab. Now one
-     * provider inside the multi-source chain ([LyricsSources]); kept here
-     * because it rides on the InnerTube session.
-     */
-    suspend fun ytmLyrics(videoId: String): LyricsDoc? = withContext(Dispatchers.IO) {
-        runCatching {
-            val nextBody = JSONObject().put("videoId", videoId)
-            val nextResp = postMusic("next", nextBody)
-            val tabs = nextResp.optJSONObject("contents")
-                ?.optJSONObject("singleColumnMusicWatchNextResultsRenderer")
-                ?.optJSONObject("tabbedRenderer")
-                ?.optJSONObject("watchNextTabbedResultsRenderer")
-                ?.optJSONArray("tabs")
-            var lyricsBrowseId: String? = null
-            if (tabs != null) {
-                for (i in 0 until tabs.length()) {
-                    val tab = tabs.optJSONObject(i)?.optJSONObject("tabRenderer") ?: continue
-                    val endpoint = tab.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")
-                    val bId = endpoint?.optString("browseId")
-                    val tName = tab.optString("title")
-                    if (bId != null && (bId.startsWith("MPLYt") || tName.equals("Lyrics", ignoreCase = true))) {
-                        lyricsBrowseId = bId
-                        break
-                    }
-                }
-            }
-            if (lyricsBrowseId != null) {
-                val browseResp = postMusic("browse", JSONObject().put("browseId", lyricsBrowseId))
-                val sectionList = browseResp.optJSONObject("contents")
-                    ?.optJSONObject("sectionListRenderer")
-                    ?.optJSONArray("contents")
-                val shelf = sectionList?.optJSONObject(0)?.optJSONObject("musicDescriptionShelfRenderer")
-                val runs = shelf?.optJSONObject("description")?.optJSONArray("runs")
-                if (runs != null && runs.length() > 0) {
-                    val sb = java.lang.StringBuilder()
-                    for (k in 0 until runs.length()) {
-                        sb.append(runs.optJSONObject(k)?.optString("text").orEmpty())
-                    }
-                    val ytLyrics = sb.toString().trim()
-                    if (ytLyrics.isNotBlank() && !ytLyrics.startsWith("Provided to YouTube by")) {
-                        return@runCatching parseLyrics(ytLyrics)
-                    }
-                }
-            }
-            null
-        }.getOrNull()
-    }
-
-
-
-        private fun parseLyrics(raw: String): LyricsDoc {
-        val timeTag = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]")
-        val timed = mutableListOf<LyricLine>()
-        val plain = mutableListOf<String>()
-        raw.lineSequence().forEach { row ->
-            val matches = timeTag.findAll(row).toList()
-            val text = row.replace(timeTag, "").trim()
-            if (matches.isNotEmpty()) {
-                if (text.isBlank()) return@forEach
-                matches.forEach { m ->
-                    val min = m.groupValues[1].toLongOrNull() ?: return@forEach
-                    val sec = m.groupValues[2].toLongOrNull() ?: return@forEach
-                    val fracRaw = m.groupValues[3]
-                    val frac = when (fracRaw.length) {
-                        0 -> 0L
-                        1 -> fracRaw.toLong() * 100
-                        2 -> fracRaw.toLong() * 10
-                        else -> fracRaw.take(3).toLong()
-                    }
-                    timed += LyricLine(min * 60_000 + sec * 1000 + frac, text)
-                }
-            } else {
-
-                if (text.isBlank() || row.trim().matches(Regex("^\\[[a-zA-Z#]+:.*]$"))) return@forEach
-                plain += text
-            }
-        }
-        return if (timed.isNotEmpty()) {
-            LyricsDoc(timed.sortedBy { it.timeMs })
-        } else {
-            LyricsDoc(plain.map { LyricLine(-1, it) })
-        }
-    }
 
     
 

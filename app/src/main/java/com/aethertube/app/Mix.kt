@@ -83,10 +83,11 @@ fun isMixWide(): Boolean =
 @Composable
 fun MixWideCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
+    val menu = LocalVideoMenu.current
     Column(
         modifier
             .prefetchOnPress(video.id)
-            .pressable(pressedScale = 0.97f, onClick = onClick),
+            .pressable(pressedScale = 0.97f, onLongClick = { menu(video) }, onClick = onClick),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
             Thumbnail(video.thumbnail, Modifier.fillMaxSize(), radius = 0, videoId = video.id)
@@ -94,18 +95,22 @@ fun MixWideCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modi
             ResumeBar(video.id, Modifier.align(Alignment.BottomStart))
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            video.title,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            lineHeight = 16.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            color = c.onSurface,
-        )
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                video.title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = c.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            MixOverflowButton(video)
+        }
         Spacer(Modifier.height(2.dp))
         Text(
-            video.channel,
+            mixMetaLine(video),
             fontSize = 11.5.sp,
             color = c.onSurfaceVariant,
             maxLines = 1,
@@ -539,7 +544,7 @@ fun MixLyricsCard(onOpen: () -> Unit) {
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text("Karaoke Lyrics", color = c.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text("SYNC ±30s", color = c.onSurfaceVariant, fontSize = 11.5.sp)
+            Text("Word-synced karaoke", color = c.onSurfaceVariant, fontSize = 11.5.sp)
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }

@@ -2,6 +2,7 @@ package com.aethertube.app
 
 import android.app.Application
 import android.content.Context
+import com.aethertube.app.lyrics.LyricsPrefs
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache

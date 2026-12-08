@@ -86,14 +86,10 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    • My List button works properly now — tick, message, and a sign-in prompt when needed.
-    • Every video row has a ⋮ menu button (long-press still works).
-    • Filter chips stay pinned while scrolling.
-    • Lyrics card only in Music — never on normal videos.
-    • Shorts fill the tablet screen with an ambient backdrop.
-    • Top 10 today is truly Trending — no years-old videos.
-    • Videos and Music start much faster after a tap.
-    • Home shows the Shorts row reliably.
+    • Every video card on Home now has a ⋮ menu button.
+    • Video cards show views and upload time under the title.
+    • Lyrics rebuilt on BitChord's engine: auto-fetch, original script, true word-by-word karaoke.
+    • Lyrics providers switch when tapped — and no more manual SYNC.
 """.trimIndent().trimIndent()
 
 /**
