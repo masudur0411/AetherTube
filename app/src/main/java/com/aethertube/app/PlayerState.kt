@@ -408,6 +408,14 @@ class PlayerState(private val scope: CoroutineScope) {
             }
         }
         loadJob?.cancel()
+        // 0.0.16: hand the item to the player FIRST. The playback service
+        // resolves the stream itself through the same StreamCache, so the new
+        // item starts while the old one stops right away, and the details
+        // fetch runs beside it for the UI instead of gating playback.
+        if (startPlayback) {
+            startPlayback(item)
+            Log.i("AetherTubeTime", "start +${android.os.SystemClock.elapsedRealtime() - openedAt}ms")
+        }
         loadJob = scope.launch {
             // Comments load in parallel with the stream extraction, so the
             // comments sheet is ready the moment it is opened and the video
@@ -425,7 +433,8 @@ class PlayerState(private val scope: CoroutineScope) {
                     known[item.id] = d.item
                     d.related.forEach { known[it.id] = it }
                     if (!d.playable) error = "No playable stream was found for this video."
-                    else if (startPlayback) startPlayback(d.item)
+                    // Playback already started above; the details merge into
+                    // the running player here (title, related, quality).
 
 
                     scope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -437,7 +446,11 @@ class PlayerState(private val scope: CoroutineScope) {
                 }
                 .onFailure {
                     Log.w(TAG, "details failed for ${item.id}", it)
-                    error = YouTube.friendlyError(it)
+                    // A started player surfaces its own error through
+                    // StreamRecovery when the stream cannot resolve; only an
+                    // idle open (nothing handed to the player yet) turns a
+                    // details failure into the error screen.
+                    if (!startPlayback) error = YouTube.friendlyError(it)
                 }
             loading = false
         }

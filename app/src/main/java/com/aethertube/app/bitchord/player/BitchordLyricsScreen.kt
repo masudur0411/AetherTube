@@ -8,6 +8,8 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -26,7 +28,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -36,15 +40,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +73,7 @@ import com.aethertube.app.DownloadStatus
 import com.aethertube.app.VideoItem
 import com.aethertube.app.lyrics.LyricLine
 import com.aethertube.app.lyrics.LyricsDoc
+import com.aethertube.app.lyrics.LyricsPrefs
 import com.aethertube.app.lyrics.LyricsSession
 import com.aethertube.app.lyrics.LyricsTranslation
 import com.aethertube.app.lyrics.toEnhancedLrc
@@ -82,9 +93,9 @@ import kotlinx.coroutines.withContext
  *       tinted from the artwork, with the translation globe.
  *   sharedUi/.../ui/player/LyricFocus.kt    -> keep every unfinished vocal
  *       visible while a line is still being sung.
- *   LyricsOffsetSheet / offset settings      -> dropped: AetherTube's ported
- *       sources carry their own timings; there is no manual offset control
- *       here, as in the rest of this port.
+ *   LyricsOffsetSheet / offset settings      -> restored (0.0.16): the sheet
+ *       carries a per-song offset control, nudged in small steps and shown in
+ *       ms, remembered for that song and applied to its saved lyrics too.
  * Word-by-word timing comes from AetherTube's karaoke runs (ported with the
  * lyrics engine in 0.0.12), always on — there is no karaoke chip any more.
  */
@@ -184,49 +195,67 @@ internal fun karaokeWordRuns(line: LyricLine, nextLineMs: Long?, durationMs: Lon
 }
 
 /** Word-by-word colouring: sung words full white, the rest dimmed to the sheet's ink. */
-internal fun karaokeAnnotated(
-    display: String,
-    runs: List<TimedRun>,
-    positionMs: Long,
+@Composable
+private fun KaraokeWord(
+    run: TimedRun,
+    positionMs: () -> Long,
     bright: Color,
     dim: Color,
-): AnnotatedString = buildAnnotatedString {
-    append(display)
-    val spans = runCatching {
-        var offset = 0
-        runs.map { run ->
-            val at = display.indexOf(run.text, offset).takeIf { it >= 0 && run.text.isNotEmpty() }
-                ?: throw IllegalStateException("word not in display text")
-            offset = at + run.text.length
-            at until (at + run.text.length)
-        }
-    }.getOrElse {
-        val usable = display.length.coerceAtLeast(1)
-        val totalChars = runs.sumOf { it.text.length }.coerceAtLeast(1)
-        var cursor = 0
-        runs.map { run ->
-            val at = (cursor * usable / totalChars).coerceIn(0, usable - 1)
-            val len = ((run.text.length + 1) * usable / totalChars).coerceAtMost(usable - at)
-            cursor += run.text.length
-            at until (at + len)
+) {
+    val pos = positionMs()
+    val fill = when {
+        pos >= run.endMs -> 1f
+        pos in run.startMs until run.endMs ->
+            ((pos - run.startMs).toFloat() / (run.endMs - run.startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    Box {
+        Text(
+            run.text,
+            color = dim,
+            fontSize = 26.sp,
+            lineHeight = 36.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        if (fill > 0f) {
+            Text(
+                run.text,
+                color = bright,
+                fontSize = 26.sp,
+                lineHeight = 36.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithContent {
+                        clipRect(right = size.width * fill) { this@drawWithContent.drawContent() }
+                    },
+            )
         }
     }
-    spans.forEachIndexed { i, range ->
-        val run = runs[i]
-        val sung = positionMs >= run.startMs
-        val active = positionMs in run.startMs until run.endMs
-        addStyle(
-            SpanStyle(
-                color = when {
-                    active -> bright
-                    sung -> bright
-                    else -> dim
-                },
-                fontWeight = if (active) FontWeight.Black else FontWeight.Bold,
-            ),
-            range.first,
-            range.last + 1,
-        )
+}
+
+/**
+ * The active line, word by word, so each word fills as it is sung. Same
+ * rhythm as the plain line above it: 26.sp on 36.sp, with a word-space
+ * between the runs.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KaraokeLine(
+    runs: List<TimedRun>,
+    positionMs: () -> Long,
+    bright: Color,
+    dim: Color,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        runs.forEach { run ->
+            if (run.text.isEmpty()) return@forEach
+            KaraokeWord(run, positionMs, bright, dim)
+        }
     }
 }
 
@@ -263,7 +292,8 @@ fun BitchordLyricsScreen(
         }
     }
     LaunchedEffect(item.id, savedDoc) {
-        if (savedDoc == null && session.current == null && !session.loading) session.fetchAuto()
+        val haveWords = (savedDoc?.wordSynced == true) || (session.current?.wordSynced == true)
+        if (!haveWords && session.current == null && !session.loading) session.fetchAuto()
     }
     // The download keeps its lyrics: anything fetched while the song is saved
     // alongside it is written next to the audio file.
@@ -274,12 +304,24 @@ fun BitchordLyricsScreen(
         }
     }
 
-    val activeDoc = savedDoc ?: session.current
+    // 0.0.16: a word-timed document outranks a merely line-timed one, saved
+    // or fetched — the karaoke fill needs real word timings to sit on the
+    // singing. A line-timed saved file keeps the song covered until a
+    // word-timed source answers.
+    val activeDoc = when {
+        savedDoc?.wordSynced == true -> savedDoc
+        session.current?.wordSynced == true -> session.current
+        else -> savedDoc ?: session.current
+    }
     val lines = remember(activeDoc, translated) {
         (translated ?: activeDoc?.lines).orEmpty()
     }
     val synced = lines.any { it.timeMs >= 0 }
     val durationMs = state.durationMs.takeIf { it > 0 } ?: (item.durationSec * 1000L)
+    // 0.0.16: the song's offset (positive shows the words later) and the
+    // frame-driven position the karaoke fill runs on.
+    val offset = LyricsPrefs.offset(item.id)
+    val smooth = rememberSmoothPositionMs(state)
 
     fun changeSource() {
         translated = null
@@ -382,6 +424,56 @@ fun BitchordLyricsScreen(
                 )
             }
 
+            if (synced) {
+                // 0.0.16: BitChord's offset control is back. Small steps,
+                // shown in ms; remembered per song and applied to that
+                // song's saved lyrics too.
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Lyrics offset",
+                        color = Color.White.copy(alpha = 0.55f),
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "${if (offset > 0) "+" else ""}${offset} ms",
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        Icons.Rounded.Remove,
+                        contentDescription = "Lyrics earlier",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { LyricsPrefs.setOffset(item.id, offset - 100) },
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = "Lyrics later",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { LyricsPrefs.setOffset(item.id, offset + 100) },
+                    )
+                }
+            }
+
             if (isDownloaded) {
                 Row(
                     Modifier
@@ -426,7 +518,7 @@ fun BitchordLyricsScreen(
                         }
                     synced -> BitchordSyncedLyrics(
                         lines = lines,
-                        positionMs = { state.positionMs },
+                        positionMs = { smooth.longValue - offset },
                         durationMs = durationMs,
                         onSeek = { state.seekTo(it) },
                     )
@@ -452,6 +544,32 @@ fun BitchordLyricsScreen(
 }
 
 
+/**
+ * 0.0.16: frame-driven position while the sheet is open — the player's
+ * synced position extrapolated every frame, so the karaoke fill sweeps
+ * smoothly instead of stepping with the coarse position sync.
+ */
+@Composable
+private fun rememberSmoothPositionMs(state: PlayerState): androidx.compose.runtime.MutableLongState {
+    val pos = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.current?.id) {
+        var base = state.positionMs
+        var baseAt = android.os.SystemClock.elapsedRealtime()
+        var playing = state.isPlaying
+        while (true) {
+            withFrameMillis {
+                if (state.positionMs != base || state.isPlaying != playing) {
+                    base = state.positionMs
+                    baseAt = android.os.SystemClock.elapsedRealtime()
+                    playing = state.isPlaying
+                }
+                pos.longValue = if (playing) base + (android.os.SystemClock.elapsedRealtime() - baseAt) else base
+            }
+        }
+    }
+    return pos
+}
+
 /** BitChord's big lyric rows: the sung line bright and word-coloured, the rest dimmed. */
 @Composable
 private fun BitchordSyncedLyrics(
@@ -460,7 +578,9 @@ private fun BitchordSyncedLyrics(
     durationMs: Long,
     onSeek: (Long) -> Unit,
 ) {
-    val current = lines.indexOfLast { it.timeMs in 0..positionMs() }
+    val current by remember(lines) {
+        derivedStateOf { lines.indexOfLast { it.timeMs in 0..positionMs() } }
+    }
     val listState = rememberLazyListState()
     val dragged by listState.interactionSource.collectIsDraggedAsState()
 
@@ -504,17 +624,6 @@ private fun BitchordSyncedLyrics(
                 val runs = remember(line, durationMs) {
                     karaokeWordRuns(line, lines.getOrNull(index + 1)?.timeMs, durationMs)
                 }
-                val text = if (active && runs != null) {
-                    karaokeAnnotated(
-                        display = line.text,
-                        runs = runs,
-                        positionMs = positionMs(),
-                        bright = Color.White,
-                        dim = Color.White.copy(alpha = 0.4f),
-                    )
-                } else {
-                    AnnotatedString(line.text)
-                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -522,21 +631,33 @@ private fun BitchordSyncedLyrics(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) { if (line.timeMs >= 0) onSeek(line.timeMs) }
-                        .padding(vertical = 8.dp),
-                ) {
-                    Text(
-                        text,
-                        color = Color.White.copy(alpha = if (active) 1f else 0.42f),
-                        fontSize = 26.sp,
-                        lineHeight = 36.sp,
-                        fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold,
-                        modifier = Modifier.graphicsLayer {
+                        .padding(vertical = 8.dp)
+                        .graphicsLayer {
                             val scale = 0.96f + 0.08f * activation
                             scaleX = scale
                             scaleY = scale
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
                         },
-                    )
+                ) {
+                    if (active && runs != null) {
+                        // 0.0.16: BitChord's karaoke fill — the sung word
+                        // sweeps bright as it is sung instead of flipping
+                        // colour at word boundaries.
+                        KaraokeLine(
+                            runs = runs,
+                            positionMs = positionMs,
+                            bright = Color.White,
+                            dim = Color.White.copy(alpha = 0.4f),
+                        )
+                    } else {
+                        Text(
+                            line.text,
+                            color = Color.White.copy(alpha = if (active) 1f else 0.42f),
+                            fontSize = 26.sp,
+                            lineHeight = 36.sp,
+                            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }

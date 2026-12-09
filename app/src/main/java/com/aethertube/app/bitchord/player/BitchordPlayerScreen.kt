@@ -120,8 +120,11 @@ fun BitchordPlayerScreen(
     LaunchedEffect(item.id) {
         if (session.current == null && !session.loading) session.fetchAuto()
     }
-    val currentLine = remember(session.current, state.positionMs) {
-        session.current?.lines?.lastOrNull { it.timeMs in 0..state.positionMs }?.text
+    val currentLine = remember(session.current, state.positionMs, item.id) {
+        // 0.0.16: the song's remembered offset shifts the preview line with
+        // the lyrics sheet.
+        val off = com.aethertube.app.lyrics.LyricsPrefs.offset(item.id)
+        session.current?.lines?.lastOrNull { it.timeMs in 0..(state.positionMs - off) }?.text
     }
 
     Box(Modifier.fillMaxSize().background(c.surface)) {

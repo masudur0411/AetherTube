@@ -86,11 +86,9 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    The music player is now BitChord's — big artwork, a clean canvas, and controls that stay out of the way.
-    Full-screen lyrics: big lines that light up word by word, tinted by the artwork.
-    Lyrics find themselves and save with your downloads — no picking sources, no chips.
-    A one-line lyric preview sits right on the player; tap it to open the full lyrics.
-    Volume slider, queue and output device, all on the player.
+    Playback starts faster — switching videos or songs no longer waits for the details to load; the new one starts and the old one stops.
+    Lyrics move the way they should: the sung word fills smoothly instead of flipping, and timed lyric sources are preferred so the words sit on the singing.
+    The lyrics offset control is back — if a song's lyrics run early or late, nudge them in the lyrics sheet and the app remembers it for that song.
 """.trimIndent().trimIndent()
 
 /**

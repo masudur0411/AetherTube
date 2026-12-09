@@ -21,14 +21,21 @@ data class LyricsDoc(
     val provider: String? = null,
 ) {
     val synced: Boolean get() = lines.any { it.timeMs >= 0 }
+    val wordSynced: Boolean get() = lines.any { it.isWordSynced }
     val plain: String get() = lines.joinToString("\n") { it.text }
 }
 
-/** What the panel itself remembers: karaoke on or off. No manual offset — the port's word-synced sources leave nothing to correct by hand. */
+/**
+ * What the panel itself remembers: karaoke on or off, and — restored in
+ * 0.0.16 — each song's lyrics offset, remembered per song: positive shows
+ * that song's words later.
+ */
 object LyricsPrefs {
     private const val PREFS = "lyrics_prefs"
     private const val K_KARAOKE = "karaoke_on"
+    private const val K_OFFSET = "offset_"
     private var prefs: SharedPreferences? = null
+    private val offsets = mutableStateMapOf<String, Long>()
 
     var karaoke by mutableStateOf(false)
         private set
@@ -36,12 +43,27 @@ object LyricsPrefs {
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).also {
             karaoke = it.getBoolean(K_KARAOKE, false)
+            it.all.forEach { (key, value) ->
+                if (key.startsWith(K_OFFSET) && value is Long) offsets[key.removePrefix(K_OFFSET)] = value
+            }
         }
     }
 
     fun updateKaraoke(on: Boolean) {
         karaoke = on
         prefs?.edit()?.putBoolean(K_KARAOKE, on)?.apply()
+    }
+
+    /** The song's remembered offset in ms: positive nudges the lyrics later. */
+    fun offset(videoId: String): Long = offsets[videoId] ?: 0L
+
+    fun setOffset(videoId: String, ms: Long) {
+        val v = ms.coerceIn(-10_000L, 10_000L)
+        if (v == 0L) offsets.remove(videoId) else offsets[videoId] = v
+        prefs?.edit()?.let { edit ->
+            if (v == 0L) edit.remove(K_OFFSET + videoId) else edit.putLong(K_OFFSET + videoId, v)
+            edit.apply()
+        }
     }
 }
 
