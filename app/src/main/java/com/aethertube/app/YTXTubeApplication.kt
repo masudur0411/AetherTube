@@ -2,7 +2,6 @@ package com.aethertube.app
 
 import android.app.Application
 import android.content.Context
-import com.aethertube.app.lyrics.LyricsPrefs
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.memory.MemoryCache
@@ -51,7 +50,6 @@ class AetherTubeApplication : Application(), ImageLoaderFactory {
         ShortsSuggestionSettings.init(this)
         ChannelHomeSettings.init(this)
         PrivacyPrefs.init(this)
-        LyricsPrefs.init(this)
         ResumeStore.init(this)
         Account.init(this)
         SponsorBlock.init(this)

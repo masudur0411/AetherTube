@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -596,30 +595,5 @@ fun MixPosterRow(videos: List<VideoItem>, onOpen: (VideoItem) -> Unit) {
                 )
             }
         }
-    }
-}
-
-/** Red-tinted entry card that opens the karaoke lyrics panel. */
-@Composable
-fun MixLyricsCard(onOpen: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .padding(horizontal = 20.dp, vertical = 4.dp)
-            .fillMaxWidth()
-            .pressable(onClick = onOpen)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Mix.Accent.copy(alpha = 0.14f))
-            .border(1.dp, Mix.Accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = Mix.Accent, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(11.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Karaoke Lyrics", color = c.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text("Word-synced karaoke", color = c.onSurfaceVariant, fontSize = 11.5.sp)
-        }
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = c.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }

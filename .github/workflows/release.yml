@@ -34,30 +34,39 @@ jobs:
         run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Prepare APK Artifact
-        run: cp app/build/outputs/apk/release/app-release.apk YTXTube.apk
+        run: cp app/build/outputs/apk/release/app-release.apk AetherTube-${GITHUB_REF_NAME#v}.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YTXTube
-          path: YTXTube.apk
+          name: AetherTube
+          path: AetherTube-${GITHUB_REF_NAME#v}.apk
 
       - name: Set Release Title
         id: release_title
         if: startsWith(github.ref, 'refs/tags/')
-        run: echo "title=YTXTube ${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+        run: echo "title=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ steps.release_title.outputs.title }}
-          files: YTXTube.apk
+          name: AetherTube ${{ steps.release_title.outputs.title }}
+          files: AetherTube-${GITHUB_REF_NAME#v}.apk
           body: |
-            • Fixed Shorts — plays instantly, no stopping.
-            • Fixed downloads and merging — faster, with proper resume.
-            • Fixed History, Subscriptions and Comments.
-            • Fixed TV remote, Library and player issues.
+            Music is AetherTube's own again — the BitChord player and music home are removed, and songs play in the app's own player, the way it was before. Lyrics are gone too — no lyrics card, no lyrics screen.
+            The faster playback start from 0.0.16 stays — videos and songs still begin without waiting for details.
+            Everything else is unchanged: Mix design, My List, downloads, Shorts and subscriptions work as before.
+
+            Restored from 0.0.11:
+            - MusicScreen.kt — the app's own Music tab and music home
+            - Music mode in the app's own player: PlayerState.isMusicMode with its own musicQueue, and the music-mode layout with queue advance
+            - MusicMiniDetails mini player row
+
+            Deleted:
+            - the whole bitchord/ package: BitchordHome, BitchordMusicModel, BitchordPlayerScreen, BitchordLyricsScreen, BitchordPlayerCore, BitchordQueueSheet, BitchordOutputSheet, BitchordSheetMotion, BitchordThinSlider
+            - the whole lyrics/ package (29 files) — no lyrics screen, no lyrics providers, no .lrc saving beside downloads
+            - the 0.0.16 karaoke fill animation and per-song lyrics offset (LyricsPrefs)
           draft: false
           prerelease: false
         env:

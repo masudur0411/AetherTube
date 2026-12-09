@@ -1,10 +1,5 @@
 package com.aethertube.app
 
-import com.aethertube.app.lyrics.LyricLine
-import com.aethertube.app.lyrics.LyricsDoc
-import com.aethertube.app.lyrics.LyricsPrefs
-import com.aethertube.app.lyrics.LyricsSession
-import com.aethertube.app.lyrics.LyricsSource
 import com.aethertube.app.musicui.MeshGradientBackground
 import com.aethertube.app.musicui.MeshPalette
 import com.aethertube.app.musicui.rememberArtworkColors
@@ -101,7 +96,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -169,8 +163,6 @@ import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.compose.foundation.layout.widthIn
 
 
-
-
 internal val StageTopGap = 0.dp
 internal val StageSideGap = 0.dp
 internal val StageRadius = 0.dp
@@ -182,8 +174,6 @@ internal val MiniThumbHeight = 50.dp
 internal val MiniThumbRadius = 12.dp
 
 
-
-
 internal const val StageMinAspect = 0.8f
 internal const val StageMaxAspect = 2.4f
 
@@ -192,7 +182,6 @@ internal const val StageFrameAspect = 16f / 9f
 internal const val AudioStageAspect = 2.5f
 
 private const val DetailsFadeStart = 0.55f
-
 
 
 @Composable
@@ -279,7 +268,6 @@ fun PlayerScreen(
                 val p = morph.progress.value
 
 
-
                 val full = Rect(Offset.Zero, size)
                 val frame = Rect(
                     lerpF(g.miniCard.left, full.left, p), lerpF(g.miniCard.top, full.top, p),
@@ -348,7 +336,7 @@ fun PlayerScreen(
                         translationY = lerpF(48f, 0f, ramp(p, 0.35f))
                     }
             ) {
-                BitChordMusicPlayer(
+                AetherMusicPlayer(
                     state = state,
                     onCollapse = onCollapse,
                     dominantColor = dominantColor,
@@ -507,11 +495,6 @@ fun PlayerScreen(
 }
 
 
-
-
-
-
-
 @Composable
 private fun VideoStage(state: PlayerState, morph: PlayerMorph, onCollapse: () -> Unit, onFullscreen: () -> Unit, interactive: Boolean) {
     val reduced = rememberReducedMotion()
@@ -539,7 +522,6 @@ private fun VideoStage(state: PlayerState, morph: PlayerMorph, onCollapse: () ->
             scaleY = k
             transformOrigin = TransformOrigin(0.5f, 0f)
         }
-
 
 
         .graphicsLayer {
@@ -618,7 +600,6 @@ private fun VideoStage(state: PlayerState, morph: PlayerMorph, onCollapse: () ->
 private val FullscreenPull = 96.dp
 
 
-
 @Composable
 private fun SubscribeButton(subscribed: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -648,9 +629,6 @@ private fun SubscribeButton(subscribed: Boolean, onClick: () -> Unit) {
         )
     }
 }
-
-
-
 
 
 @Composable
@@ -815,7 +793,6 @@ private fun ActionMessage(state: PlayerState, modifier: Modifier) {
 }
 
 
-
 @Composable
 fun LiquidMiniPlayer(
     state: PlayerState,
@@ -875,7 +852,7 @@ fun LiquidMiniPlayer(
             .clip(shape)
     ) {
         if (state.isMusicMode) {
-            BitChordMiniDetails(state = state, interactive = true, backdrop = backdrop)
+            MusicMiniDetails(state = state, interactive = true, backdrop = backdrop)
         } else {
             Row(
                 Modifier.fillMaxSize().padding(start = MiniThumbStart, end = 4.dp),
@@ -1053,13 +1030,6 @@ fun MiniPlayer(
 }
 
 
-
-
-
-
-
-
-
 @Composable
 private fun RowScope.MiniDetails(state: PlayerState, interactive: Boolean) {
     val c = MaterialTheme.colorScheme
@@ -1153,17 +1123,11 @@ private fun RowScope.MiniDetails(state: PlayerState, interactive: Boolean) {
 }
 
 
-
-
-
-
-
 @Composable
 private fun MorphingMiniDetails(state: PlayerState, morph: PlayerMorph) {
     val g = morph.geometry ?: return
     Row(
         Modifier
-
 
 
             .layout { measurable, _ ->
@@ -1185,7 +1149,7 @@ private fun MorphingMiniDetails(state: PlayerState, morph: PlayerMorph) {
     ) {
         if (state.isMusicMode) {
             Box(Modifier.fillMaxSize()) {
-                BitChordMiniDetails(state, interactive = false)
+                MusicMiniDetails(state, interactive = false)
             }
         } else {
             MiniDetails(state, interactive = false)
@@ -1194,27 +1158,353 @@ private fun MorphingMiniDetails(state: PlayerState, morph: PlayerMorph) {
 }
 
 @Composable
-fun BitChordMusicPlayer(
+fun AetherMusicPlayer(
     state: PlayerState,
     onCollapse: () -> Unit,
     dominantColor: Color,
     top: androidx.compose.ui.unit.Dp,
     bottom: androidx.compose.ui.unit.Dp,
 ) {
-    // The ported BitChord player screen owns the music surface outright from
-    // 0.0.15: the old Now Playing skin, its lyrics card, the karaoke chip and
-    // the provider picker are gone. The playback engine underneath is
-    // unchanged (PlayerState / PlaybackService).
-    com.aethertube.app.bitchord.player.BitchordPlayerScreen(
-        state = state,
-        onCollapse = onCollapse,
-        top = top,
-        bottom = bottom,
+    val c = MaterialTheme.colorScheme
+    val item = state.current ?: return
+    val context = LocalContext.current
+    var showTrackMenu by remember(item.id) { mutableStateOf(false) }
+    val albumScale by animateFloatAsState(
+        targetValue = if (state.isPlaying) 1.0f else 0.92f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
+        label = "album_scale",
     )
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(c.surface),
+    ) {
+
+        // BitChord's mesh-gradient Now Playing backdrop: four colour blobs
+        // sampled from the artwork, drifting on a track change and settling.
+        MeshGradientBackground(
+            palette = rememberArtworkColors(highResMusicThumbnail(item.thumbnail) ?: sharpenFeedThumbnail(null, item.id)),
+            modifier = Modifier.fillMaxSize(),
+            trackKey = item.id,
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = top, bottom = bottom + 16.dp)
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onCollapse) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Collapse",
+                        tint = c.onSurface,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "AETHER MUSIC",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        color = c.onSurfaceVariant.copy(alpha = 0.85f),
+                    )
+                    Text(
+                        "Now Playing",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = c.onSurface,
+                    )
+                }
+                IconButton(onClick = { showTrackMenu = true }) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "Options",
+                        tint = c.onSurface,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+
+            }
+            Spacer(Modifier.weight(0.5f))
+
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .aspectRatio(1f)
+                        .graphicsLayer {
+                            scaleX = albumScale
+                            scaleY = albumScale
+                        }
+                        .shadow(
+                            elevation = 30.dp,
+                            shape = RoundedCornerShape(28.dp),
+                            ambientColor = dominantColor.copy(alpha = 0.55f),
+                            spotColor = Color.Black.copy(alpha = 0.7f),
+                        )
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(c.surfaceContainerHighest)
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.22f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.06f),
+                                ),
+                            ),
+                            shape = RoundedCornerShape(28.dp),
+                        ),
+                ) {
+                    AsyncImage(
+                        model = highResMusicThumbnail(item.thumbnail) ?: sharpenFeedThumbnail(null, item.id),
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+            Spacer(Modifier.weight(0.5f))
+
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        item.title,
+                        fontFamily = RoundedHeavy,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 22.sp,
+                        color = c.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        item.channel,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                val liked = state.accountState?.like == LikeStatus.Like
+                IconButton(onClick = state::toggleLike) {
+                    Icon(
+                        if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Like",
+                        tint = if (liked) Color(0xFFFF2D55) else c.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+
+            val duration = state.durationMs.coerceAtLeast(1L)
+            val currentPos = state.positionMs.coerceIn(0L, duration)
+            var dragPos by remember { mutableStateOf<Float?>(null) }
+            val sliderValue = dragPos ?: (currentPos.toFloat() / duration.toFloat())
+
+            Slider(
+                value = sliderValue.coerceIn(0f, 1f),
+                onValueChange = { dragPos = it },
+                onValueChangeFinished = {
+                    dragPos?.let {
+                        state.seekTo((it * duration).toLong())
+                    }
+                    dragPos = null
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = c.onSurface,
+                    activeTrackColor = c.onSurface,
+                    inactiveTrackColor = c.onSurface.copy(alpha = 0.2f),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    formatDuration((dragPos?.let { (it * duration).toLong() } ?: currentPos)),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.onSurfaceVariant.copy(alpha = 0.75f),
+                )
+                Text(
+                    formatDuration(duration),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.onSurfaceVariant.copy(alpha = 0.75f),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+
+                IconButton(
+                    onClick = state::toggleShuffle,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = if (state.shuffleEnabled) c.primary else c.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+
+
+                IconButton(
+                    onClick = state::skipPrevious,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.SkipPrevious,
+                        contentDescription = "Previous",
+                        tint = c.onSurface,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+
+
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(c.onSurface)
+                        .pressable(pressedScale = 0.92f, onClick = state::togglePlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (state.isBuffering) {
+                        CircularProgressIndicator(
+                            color = c.surface,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    } else {
+                        Icon(
+                            if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (state.isPlaying) "Pause" else "Play",
+                            tint = c.surface,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                }
+
+
+                IconButton(
+                    onClick = state::skipNext,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.SkipNext,
+                        contentDescription = "Next",
+                        tint = c.onSurface,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+
+
+                IconButton(
+                    onClick = state::toggleLoop,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        if (state.loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                        contentDescription = "Repeat",
+                        tint = if (state.loopEnabled) c.primary else c.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(c.onSurface.copy(alpha = 0.08f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            "HQ AUDIO · 256 KBPS AAC",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = c.onSurfaceVariant,
+                        )
+                    }
+
+
+                }
+        }
+    }
+
+    if (showTrackMenu) {
+        MusicTrackOptionsSheet(
+            track = item,
+            onPlayNext = { state.playNextMusic(item) },
+            onDownloadAudio = {
+                val queued = Downloads.enqueueMusic(item)
+                Toast.makeText(
+                    context,
+                    if (queued) "Downloading audio: ${item.title}" else "Already queued or downloaded",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onShare = {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, "https://youtu.be/${item.id}")
+                context.startActivity(Intent.createChooser(send, item.title))
+            },
+            onDismiss = { showTrackMenu = false },
+        )
+    }
 }
 
+
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.BitChordMiniDetails(
+private fun androidx.compose.foundation.layout.BoxScope.MusicMiniDetails(
     state: PlayerState,
     interactive: Boolean,
     backdrop: Backdrop? = null,

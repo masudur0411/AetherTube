@@ -86,7 +86,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.aethertube.app.bitchord.*
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.CoroutineScope
@@ -362,12 +361,6 @@ fun MusicScreen(
                         }
                     }
                     else -> {
-val feed = remember(state.shelves, state.recentPlays, state.likedTracks) {
-                            // A bad stored feed value must degrade to an empty
-                            // home page, never crash first composition.
-                            runCatching { buildBitchordMusicFeed(state.shelves, state.recentPlays, state.likedTracks) }
-                                .getOrElse { BitchordMusicFeed(emptyList(), null, emptyMap(), emptyMap(), emptyMap()) }
-                        }
                         LazyColumn(
                             state = listState,
                             contentPadding = contentPadding,
@@ -375,42 +368,128 @@ val feed = remember(state.shelves, state.recentPlays, state.likedTracks) {
                             verticalArrangement = Arrangement.spacedBy(24.dp),
                         ) {
 
-                            bitchordShelves(
-                                shelves = feed.shelves,
-                                playingId = null,
-                                isPlaying = false,
-                                onItemClick = { item, shelfTitle ->
-                                    val tracks = feed.queues[shelfTitle] ?: emptyList()
-                                    val direct = item.videoId?.let { feed.trackMap[it] }
-                                    if (direct != null) {
-                                        val index = tracks.indexOfFirst { it.id == direct.id }
-                                        onOpenQueue(tracks, if (index >= 0) index else 0)
-                                    } else {
-                                        item.browseId?.let { feed.options[it] }?.let { loadMix(it) }
-                                    }
-                                },
-                                onItemLongPress = { item ->
-                                    val direct = item.videoId?.let { feed.trackMap[it] }
-                                    if (direct != null) {
-                                        trackOptionsFor = direct
-                                    } else {
-                                        item.browseId?.let { feed.options[it] }?.let { m ->
-                                            scope.launch {
-                                                InnerTube.resolveMusicItem(m)?.let { trackOptionsFor = it }
-                                            }
+                            item(key = "music_hero") {
+                                val heroTrack = remember(state.shelves) {
+                                    state.shelves.asSequence()
+                                        .flatMap { it.items.asSequence() }
+                                        .firstNotNullOfOrNull { it.toVideoItem() }
+                                }
+                                if (heroTrack != null) {
+                                    MixFeaturedHero(
+                                        heroTrack,
+                                        onOpen = { onOpenQueue(listOf(heroTrack), 0) },
+                                    )
+                                }
+                            }
+
+                            if (state.recentPlays.isNotEmpty()) {
+                                item(key = "section_recent_plays") {
+                                    MusicSectionHeader(
+                                        title = "Listen Again",
+                                        subtitle = if (signedIn) "Your recent YouTube Music listening history" else "Recently played",
+                                        icon = Icons.Rounded.History,
+                                    )
+                                    Column(Modifier.padding(top = 4.dp)) {
+                                        state.recentPlays.forEachIndexed { index, video ->
+                                            MixVideoRow(
+                                                video = video,
+                                                onClick = { onOpenQueue(state.recentPlays, index) },
+                                                trailing = {
+                                                    IconButton(onClick = { trackOptionsFor = video }) {
+                                                        Icon(
+                                                            Icons.Rounded.MoreVert,
+                                                            contentDescription = "Options",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                },
+                                            )
                                         }
                                     }
-                                },
-                                topPicks = feed.topPicks,
-                                onTopPickClick = { pick, _ ->
-                                    val direct = pick.watch?.videoId?.let { feed.trackMap[it] }
-                                    if (direct != null) {
-                                        onOpen(direct)
-                                    } else {
-                                        pick.browseId?.let { feed.options[it] }?.let { loadMix(it) }
+                                }
+                            }
+
+
+                            if (state.likedTracks.isNotEmpty()) {
+                                item(key = "section_liked_music") {
+                                    MusicSectionHeader(
+                                        title = "Liked Music",
+                                        subtitle = "Your favorite saved tracks",
+                                        icon = Icons.Rounded.Favorite,
+                                    )
+                                    Column(Modifier.padding(top = 4.dp)) {
+                                        state.likedTracks.forEachIndexed { index, video ->
+                                            MixVideoRow(
+                                                video = video,
+                                                onClick = { onOpenQueue(state.likedTracks, index) },
+                                                trailing = {
+                                                    IconButton(onClick = { trackOptionsFor = video }) {
+                                                        Icon(
+                                                            Icons.Rounded.MoreVert,
+                                                            contentDescription = "Options",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
-                                },
-                            )
+                                }
+                            }
+
+
+                            items(state.shelves, key = { "shelf_" + it.title }) { shelf ->
+                                val directTracks = remember(shelf) {
+                                    shelf.items
+                                        .filter { it.videoId != null && it.browseId.isNullOrEmpty() && it.playlistId.isNullOrEmpty() }
+                                        .mapNotNull { it.toVideoItem() }
+                                }
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    MusicSectionHeader(
+                                        title = shelf.title,
+                                        subtitle = shelf.subtitle ?: "Curated for you by YouTube Music",
+                                        icon = Icons.Rounded.PlayArrow,
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        modifier = Modifier.padding(top = 10.dp),
+                                    ) {
+                                        items(shelf.items, key = { "item_" + (it.videoId ?: it.browseId ?: it.title) }) { item ->
+                                            MusicShelfCard(
+                                                item = item,
+                                                onClick = {
+                                                    val direct = item.toVideoItem()
+                                                    val isTrack = direct != null &&
+                                                        item.browseId.isNullOrEmpty() &&
+                                                        item.playlistId.isNullOrEmpty()
+                                                    if (isTrack && direct != null) {
+
+
+                                                        val index = directTracks.indexOfFirst { it.id == direct.id }
+                                                        onOpenQueue(directTracks, if (index >= 0) index else 0)
+                                                    } else {
+
+                                                        loadMix(item)
+                                                    }
+                                                },
+                                                onOptions = {
+                                                    val direct = item.toVideoItem()
+                                                    if (direct != null && item.browseId.isNullOrEmpty() && item.playlistId.isNullOrEmpty()) {
+                                                        trackOptionsFor = direct
+                                                    } else {
+                                                        scope.launch {
+                                                            InnerTube.resolveMusicItem(item)?.let { trackOptionsFor = it }
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
                             item(key = "bottom_space") {
                                 Spacer(Modifier.height(16.dp))
@@ -691,6 +770,129 @@ fun MusicTrackOptionsSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun MusicShelfCard(
+    item: MusicShelfItem,
+    onClick: () -> Unit,
+    onOptions: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .width(152.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .pressable(pressedScale = 0.96f) { onClick() },
+    ) {
+        Box(
+            modifier = Modifier
+                .size(152.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(c.surfaceContainerHighest),
+        ) {
+            AsyncImage(
+                model = highResMusicThumbnail(item.thumbnail),
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            IconButton(
+                onClick = onOptions,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(30.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            item.title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.5.sp,
+            color = c.onSurface,
+        )
+        Text(
+            item.subtitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Normal,
+            fontSize = 11.5.sp,
+            color = c.onSurfaceVariant.copy(alpha = 0.75f),
+        )
+    }
+}
+
+@Composable
+private fun MusicTrackSquareCard(
+    video: VideoItem,
+    onClick: () -> Unit,
+    onOptions: () -> Unit,
+) {
+    val c = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .width(152.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .pressable(pressedScale = 0.96f) { onClick() }
+            .prefetchOnPress(video.id),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(152.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(c.surfaceContainerHighest),
+        ) {
+            AsyncImage(
+                model = highResMusicThumbnail(video.thumbnail) ?: sharpenFeedThumbnail(null, video.id),
+                contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            IconButton(
+                onClick = onOptions,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(30.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            video.title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.5.sp,
+            color = c.onSurface,
+        )
+        Text(
+            video.channel,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.Normal,
+            fontSize = 11.5.sp,
+            color = c.onSurfaceVariant.copy(alpha = 0.75f),
+        )
     }
 }
 
@@ -1239,82 +1441,4 @@ private fun MusicMixSongRow(
             )
         }
     }
-}
-
-/** The music home as BitChord's feed: model, queues, and lookup tables. */
-class BitchordMusicFeed(
-    val shelves: List<HomeShelf>,
-    val topPicks: List<TopPick>?,
-    val queues: Map<String, List<VideoItem>>,
-    val trackMap: Map<String, VideoItem>,
-    val options: Map<String, MusicShelfItem>,
-)
-
-fun buildBitchordMusicFeed(shelves: List<MusicShelf>, recent: List<VideoItem>, liked: List<VideoItem>): BitchordMusicFeed {
-    val queues = mutableMapOf<String, List<VideoItem>>()
-    val trackMap = mutableMapOf<String, VideoItem>()
-    val options = mutableMapOf<String, MusicShelfItem>()
-    val out = mutableListOf<HomeShelf>()
-    if (recent.isNotEmpty()) {
-        queues["Listen again"] = recent
-        recent.forEach { trackMap[it.id] = it }
-        out += HomeShelf(
-            title = "Listen again",
-            items = recent.map { ShelfItem(it.title, it.channel, it.thumbnail, it.id, null) },
-            layout = ShelfLayout.LIST,
-        )
-    }
-    if (liked.isNotEmpty()) {
-        queues["Liked music"] = liked
-        liked.forEach { trackMap[it.id] = it }
-        out += HomeShelf(
-            title = "Liked music",
-            items = liked.map { ShelfItem(it.title, it.channel, it.thumbnail, it.id, null) },
-            layout = ShelfLayout.LIST,
-        )
-    }
-    var topPicks: List<TopPick>? = null
-    shelves.forEach { shelf ->
-        shelf.items.forEach { m ->
-            m.videoId?.let { options[it] = m }
-            m.browseId?.let { options[it] = m }
-        }
-        if (shelf.title.trim().equals("Top picks", ignoreCase = true)) {
-            topPicks = topPicksFromMusicShelf(shelf)
-        }
-        val tracks = shelf.items
-            .filter { it.videoId != null && it.browseId.isNullOrEmpty() && it.playlistId.isNullOrEmpty() }
-            .mapNotNull { it.toVideoItem() }
-        if (tracks.isNotEmpty()) {
-            queues[shelf.title] = tracks
-            tracks.forEach { trackMap[it.id] = it }
-        }
-        val items = shelf.items.map {
-            ShelfItem(it.title, it.subtitle, it.thumbnail, it.videoId, it.browseId)
-        }
-        out += HomeShelf(
-            title = shelf.title,
-            subtitle = shelf.subtitle ?: "",
-            items = items,
-            layout = shelfLayoutFor(
-                shelf.title,
-                items,
-                fromList = items.isNotEmpty() && tracks.size == items.size,
-            ),
-        )
-    }
-    return BitchordMusicFeed(out, topPicks, queues, trackMap, options)
-}
-
-/** A Top Picks shelf from the feed becomes BitChord's Top Picks row. */
-fun topPicksFromMusicShelf(shelf: MusicShelf): List<TopPick> = shelf.items.mapNotNull { m ->
-    if (m.videoId == null && m.browseId == null) return@mapNotNull null
-    TopPick(
-        kind = if (m.videoId != null) TopPickKind.ARTIST else TopPickKind.LATEST_RELEASE,
-        title = m.title,
-        subtitle = m.subtitle,
-        images = listOfNotNull(m.thumbnail),
-        browseId = m.browseId,
-        watch = m.videoId?.let { WatchTarget(playlistId = it, videoId = it) },
-    )
 }

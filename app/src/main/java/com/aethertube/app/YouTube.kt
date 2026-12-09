@@ -125,7 +125,7 @@ data class VideoDetails(
 
     val aspect: Float? = null,
 
-    /** YouTube category (e.g. "Music"); gates the Karaoke Lyrics card. */
+    /** YouTube category (e.g. "Music"); marks music-category videos. */
     val category: String? = null,
 )
 

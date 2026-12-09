@@ -86,10 +86,10 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    Playback starts faster — switching videos or songs no longer waits for the details to load; the new one starts and the old one stops.
-    Lyrics move the way they should: the sung word fills smoothly instead of flipping, and timed lyric sources are preferred so the words sit on the singing.
-    The lyrics offset control is back — if a song's lyrics run early or late, nudge them in the lyrics sheet and the app remembers it for that song.
-""".trimIndent().trimIndent()
+    Music is AetherTube's own again — the BitChord player and music home are removed, and songs play in the app's own player, the way it was before. Lyrics are gone too — no lyrics card, no lyrics screen.
+    The faster playback start from 0.0.16 stays — videos and songs still begin without waiting for details.
+    Everything else is unchanged: Mix design, My List, downloads, Shorts and subscriptions work as before.
+""".trimIndent().trimIndent().trimIndent().trimIndent()
 
 /**
  * Checks the GitHub releases feed, downloads the newest APK and hands it to the system installer.
