@@ -86,9 +86,9 @@ data class UpdateInfo(
  * newer than the latest published release). Keep this in sync with the build.
  */
 internal val RELEASE_NOTES = """
-    Music is AetherTube's own again — the BitChord player and music home are removed, and songs play in the app's own player, the way it was before. Lyrics are gone too — no lyrics card, no lyrics screen.
-    The faster playback start from 0.0.16 stays — videos and songs still begin without waiting for details.
-    Everything else is unchanged: Mix design, My List, downloads, Shorts and subscriptions work as before.
+    The mini player stays where it belongs — floating above the bottom tab bar, never hidden behind it.
+    Shorts play again — the Shorts tab shows the video instead of a blurred screen.
+    Everything else is unchanged: your own music system, the faster playback start, Mix design and downloads as before.
 """.trimIndent().trimIndent().trimIndent().trimIndent()
 
 /**

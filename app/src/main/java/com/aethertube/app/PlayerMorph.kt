@@ -106,7 +106,13 @@ class PlayerMorph(
 
 
     suspend fun animateTo(expanded: Boolean, reducedMotion: Boolean) {
-        if (dragging) return
+        // A pending drag only owns the surface while the player stays expanded:
+        // a slow lift that never flings can leave dragging set forever, and that
+        // used to block every later collapse, freezing the morph part-way and
+        // keeping the mini player hidden behind the tab bar. Collapse always
+        // takes over from a pending drag.
+        if (dragging && expanded) return
+        if (dragging) dragging = false
         val target = if (expanded) 1f else 0f
 
         if (progress.targetValue == target && (progress.isRunning || progress.value == target)) return

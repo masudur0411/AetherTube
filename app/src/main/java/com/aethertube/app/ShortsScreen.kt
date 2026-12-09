@@ -671,16 +671,13 @@ fun ShortsScreen(
 
     val glassTint = glassOverlayFill(0.5f)
 
-    val shortsPad = with(androidx.compose.ui.platform.LocalDensity.current) {
-        val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-        if (isMixWide()) {
-            // Fit the Short into the largest 9:16 area the screen height allows
-            // and pad the leftover sides. The old fixed 480dp strip wasted most
-            // of a tablet's width on black bars.
-            val target = cfg.screenHeightDp * 9f / 16f
-            ((cfg.screenWidthDp - target) / 2f).coerceAtLeast(0f).dp
-        } else 0.dp
-    }
+    // Shorts render full-screen on every device, exactly like the phone
+    // layout. The old tablet-only 9:16 strip padded the video down to a
+    // narrow column and drew a blurred ambient backdrop behind it; on wide
+    // screens that blur layer ended up covering the Short and its controls,
+    // so the tab showed nothing but blur. The strip and the blur layer are
+    // gone; the Short now fills the screen like everywhere else.
+    val shortsPad = 0.dp
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (feed.videos.isEmpty()) {
@@ -715,20 +712,6 @@ fun ShortsScreen(
                     if (TvMode.isTv && index == page && feed.videos.isNotEmpty()) {
                         runCatching { pageFocus.requestFocus() }
                     }
-                }
-                // Ambient backdrop on wide screens: the Short's own art, blurred,
-                // fills the black side bars instead of leaving dead space.
-                if (isMixWide()) {
-                    AsyncImage(
-                        model = item.thumbnail ?: feedThumbnailUrl(item.id),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .scale(1.45f)
-                            .blur(46.dp),
-                    )
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
                 }
                 val backdrop = rememberLayerBackdrop()
                 val glass = glassSpec(
